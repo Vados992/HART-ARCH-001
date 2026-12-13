@@ -26,15 +26,15 @@ func TestPostgresMigrationsAndTransactionLocalContext(t *testing.T) {
 
  conn,err:=pool.Acquire(ctx);if err!=nil{t.Fatal(err)};defer conn.Release()
  tx,err:=conn.Begin(ctx);if err!=nil{t.Fatal(err)}
- if _,err=tx.Exec(ctx,`SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id',$2,true),set_config('app.purpose',$3,true)`,
-  "00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002","self_access");err!=nil{t.Fatal(err)}
- var user,tenant,purpose string
- if err=tx.QueryRow(ctx,`SELECT current_setting('app.user_id'),current_setting('app.tenant_id'),current_setting('app.purpose')`).Scan(&user,&tenant,&purpose);err!=nil{t.Fatal(err)}
- if user!="00000000-0000-4000-8000-000000000001"||tenant!="00000000-0000-4000-8000-000000000002"||purpose!="self_access"{t.Fatalf("unexpected scoped settings: %q %q %q",user,tenant,purpose)}
+ if _,err=tx.Exec(ctx,`SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id',$2,true),set_config('app.purpose',$3,true),set_config('app.action',$4,true)`,
+  "00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002","self_access","assign_legal_matter");err!=nil{t.Fatal(err)}
+ var user,tenant,purpose,action string
+ if err=tx.QueryRow(ctx,`SELECT current_setting('app.user_id'),current_setting('app.tenant_id'),current_setting('app.purpose'),authz.current_action()`).Scan(&user,&tenant,&purpose,&action);err!=nil{t.Fatal(err)}
+ if user!="00000000-0000-4000-8000-000000000001"||tenant!="00000000-0000-4000-8000-000000000002"||purpose!="self_access"||action!="assign_legal_matter"{t.Fatalf("unexpected scoped settings: %q %q %q %q",user,tenant,purpose,action)}
  if err=tx.Commit(ctx);err!=nil{t.Fatal(err)}
- var reset string
- if err=conn.QueryRow(ctx,`SELECT coalesce(current_setting('app.user_id',true),'')`).Scan(&reset);err!=nil{t.Fatal(err)}
- if reset!=""{t.Fatalf("transaction-local identity leaked across pooled connection: %q",reset)}
+ var reset,resetAction string
+ if err=conn.QueryRow(ctx,`SELECT coalesce(current_setting('app.user_id',true),''),coalesce(current_setting('app.action',true),'')`).Scan(&reset,&resetAction);err!=nil{t.Fatal(err)}
+ if reset!=""||resetAction!=""{t.Fatalf("transaction-local context leaked across pooled connection: user=%q action=%q",reset,resetAction)}
 }
 
 func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
