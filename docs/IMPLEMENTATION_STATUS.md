@@ -1,0 +1,5 @@
+# HART implementation status — branch foundation
+
+Implemented in this branch: generic APIs for profile, recovery, social, legal, work, partners and AI/analytics records; separate medical and psychological tables with AES-256-GCM application encryption; PostgreSQL RLS policies; care assignments; separate medical-worker and psychologist roles; deterministic non-clinical navigation helper; aggregate admin/auditor summary; responsive web shell; Expo mobile shell; separate migration/runtime DB credentials; local backup script and restore runbook.
+
+Not production-ready: the full workflows for all 12 modules, full case management and profile lifecycle, provider-specific government adapters, external audit export worker, production KMS/HSM envelope key management, full RLS on legacy case/profile/audit tables, accessibility and security testing, mobile platform testing, operational alerting and disaster recovery drills. Government APIs remain disconnected until formal onboarding. Do not use real veteran data in this branch.
