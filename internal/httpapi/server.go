@@ -37,6 +37,8 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/me",s.protect("self_access",http.HandlerFunc(s.me)))
  m.Handle("GET /v1/profile",s.protect("self_access",http.HandlerFunc(s.getProfile)))
  m.Handle("GET /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.listRecoveryPlans)))
+ m.Handle("GET /v1/recovery/assigned",s.protect("case_management",http.HandlerFunc(s.listAssignedRecoveryPlans)))
+ m.Handle("PATCH /v1/recovery/assigned/{id}/status",s.protect("case_management",http.HandlerFunc(s.reviewAssignedRecoveryPlanStatus)))
  m.Handle("POST /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.createRecoveryPlan)))
  m.Handle("GET /v1/social/applications",s.protect("self_access",http.HandlerFunc(s.listSocialApplications)))
  m.Handle("GET /v1/social/assigned",s.protect("social_support",http.HandlerFunc(s.listAssignedSocialApplications)))
