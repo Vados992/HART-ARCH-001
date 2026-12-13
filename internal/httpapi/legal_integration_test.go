@@ -49,7 +49,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   var subject string
-  switch r.Form.Get("token"){case "fixture-vet-a":subject=veteran.subject;case "fixture-law-b":subject=advisor.subject;case "fixture-other-c":subject=outsider.subject}
+  switch r.Form.Get("token"){case "fixture-vet-a":subject=veteran.subject;case "fixture-law-b":subject=advisor.subject;case "fixture-coord-d":subject=coordinator.subject;case "fixture-other-c":subject=outsider.subject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
@@ -71,14 +71,9 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  unassigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if unassigned.Code!=http.StatusOK||strings.Contains(unassigned.Body.String(),matter.ID){t.Fatalf("unassigned advisor saw legal matter: %d %s",unassigned.Code,unassigned.Body.String())}
 
- assignmentTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinator.user,TenantID:tenant,ExternalSubject:coordinator.subject,Purpose:"case_management",RequestID:uuid.NewString()})
- if err!=nil{t.Fatal(err)}
- if _,err:=assignmentTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance')`,veteran.profile,advisor.user,tenant);err!=nil{_ = assignmentTx.Rollback(ctx);t.Fatal(err)}
- if err:=assignmentTx.Commit(ctx);err!=nil{t.Fatal(err)}
- assignTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:veteran.user,TenantID:tenant,ExternalSubject:veteran.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
- if err!=nil{t.Fatal(err)}
- if _,err:=assignTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisor.user);err!=nil{_ = assignTx.Rollback(ctx);t.Fatal(err)}
- if err:=assignTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ assignmentBody:="{\\"user_id\\":\\""+advisor.user+"\\"}"
+ assignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord-d",assignmentBody)
+ if assignment.Code!=http.StatusOK{t.Fatalf("coordinator legal assignment failed: %d %s",assignment.Code,assignment.Body.String())}
  assigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if assigned.Code!=http.StatusOK||!strings.Contains(assigned.Body.String(),matter.ID){t.Fatalf("assigned advisor cannot see matter: %d %s",assigned.Code,assigned.Body.String())}
  advanced:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law-b",`{"status":"under_review"}`)
