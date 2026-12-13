@@ -3,7 +3,6 @@ package httpapi
 import (
  "context"
  "encoding/json"
- "fmt"
  "io"
  "log/slog"
  "net/http"
@@ -72,5 +71,4 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if outsider.Code!=http.StatusNotFound{t.Fatalf("cross-tenant plan should be hidden: %d %s",outsider.Code,outsider.Body.String())}
  outsiderList:=call(http.MethodGet,"/v1/recovery/plans","recovery-token-b","")
  if outsiderList.Code!=http.StatusOK||strings.Contains(outsiderList.Body.String(),plan.ID){t.Fatalf("cross-tenant plan leaked: %d %s",outsiderList.Code,outsiderList.Body.String())}
- _=fmt.Sprintf("%s",a.subject)
 }
