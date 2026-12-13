@@ -28,7 +28,7 @@ Migration 004 has been authored but has not been applied to a live PostgreSQL in
 - Native mobile client currently covers authentication, identity workspace and basic support-case flow only. Offline sync, push, biometrics/step-up, full coordinator/admin journeys, localization, accessibility, app signing and device security testing remain outstanding.
 - Analytics ingestion, aggregation pipeline and dashboards are not implemented.
 - AI service is not deployed; only safe-use boundaries are documented.
-- Government provider adapters are not connected; official specifications, legal basis, agreements and credentials are required.
+- Generic HTTPS/OAuth connector gateway with target-host validation, bounded payloads, request correlation and approval gates is implemented and tested. Provider-specific Diia, ЄДРВВ, ЕСОЗ and НСЗУ adapters are not connected; official specifications, legal basis, agreements, sandbox credentials and contract tests are required.
 - Production KMS/HSM, managed secrets, immutable external audit sink, tested PITR/restore, Kubernetes deployment automation, observability, load testing and independent penetration testing remain outstanding.
 
 ## Safety and deployment status
