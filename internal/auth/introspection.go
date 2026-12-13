@@ -35,7 +35,8 @@ func(i *Introspector)Verify(ctx context.Context,token string)(Principal,error){
  req,err:=http.NewRequestWithContext(ctx,http.MethodPost,i.endpoint,strings.NewReader(form.Encode()));if err!=nil{return Principal{},err}
  req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.SetBasicAuth(i.clientID,i.clientSecret)
  resp,err:=i.client.Do(req);if err!=nil{return Principal{},err};defer resp.Body.Close()
- if resp.StatusCode==http.StatusTooManyRequests||resp.StatusCode>=500{return Principal{},ErrUnavailable}\n if resp.StatusCode!=http.StatusOK{return Principal{},ErrUnauthorized}
+ if resp.StatusCode==http.StatusTooManyRequests||resp.StatusCode>=500{return Principal{},ErrUnavailable}
+ if resp.StatusCode!=http.StatusOK{return Principal{},ErrUnauthorized}
  var body response
  if err:=json.NewDecoder(io.LimitReader(resp.Body,1<<20)).Decode(&body);err!=nil{return Principal{},ErrUnauthorized}
  if !body.Active||strings.TrimSpace(body.Sub)==""||(body.Exp>0&&time.Now().Unix()>=body.Exp){return Principal{},ErrUnauthorized}
