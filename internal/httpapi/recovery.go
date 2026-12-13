@@ -49,6 +49,51 @@ func(s *Server)listRecoveryPlans(w http.ResponseWriter,r *http.Request){
  writeJSON(w,200,map[string]any{"items":items})
 }
 
+func(s *Server)listAssignedRecoveryPlans(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ if !s.authorize(p,"read",authz.Resource{Type:"recovery_plan",TenantID:p.TenantID,AssignedUserID:p.UserID,Sensitivity:"standard"},"case_management",false){writeError(w,403,"coordinator_assignment_required");return}
+ rows,err:=tx.Query(r.Context(),`SELECT id::text,status,goals::text,created_at,updated_at
+ FROM recovery.plans
+ WHERE tenant_id=$1::uuid AND authz.has_veteran_assignment(veteran_id,'case_management')
+ ORDER BY created_at DESC LIMIT 100`,p.TenantID)
+ if err!=nil{writeError(w,500,"recovery_queue_query_failed");return}
+ defer rows.Close()
+ items:=[]recoveryPlan{}
+ for rows.Next(){var v recoveryPlan;var raw string
+  if err:=rows.Scan(&v.ID,&v.Status,&raw,&v.CreatedAt,&v.UpdatedAt);err!=nil{writeError(w,500,"recovery_queue_scan_failed");return}
+  if err:=json.Unmarshal([]byte(raw),&v.Goals);err!=nil{writeError(w,500,"recovery_data_invalid");return}
+  items=append(items,v)
+ }
+ if err:=rows.Err();err!=nil{writeError(w,500,"recovery_queue_query_failed");return}
+ if err:=s.audit(r.Context(),tx,p,"list_assigned","recovery_plan","",p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,map[string]any{"items":items})
+}
+
+func(s *Server)reviewAssignedRecoveryPlanStatus(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ id:=r.PathValue("id")
+ if _,err:=uuid.Parse(id);err!=nil{writeError(w,400,"recovery_plan_id_invalid");return}
+ if !hasRole(p.Roles,"coordinator"){writeError(w,403,"coordinator_role_required");return}
+ r.Body=http.MaxBytesReader(w,r.Body,2<<10)
+ var in recoveryStatusInput
+ d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
+ if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
+ in.Status=strings.TrimSpace(in.Status)
+ var current string
+ err:=tx.QueryRow(r.Context(),`SELECT status FROM recovery.plans WHERE id=$1::uuid AND tenant_id=$2::uuid FOR UPDATE`,id,p.TenantID).Scan(&current)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"recovery_plan_not_found");return}
+ if err!=nil{writeError(w,500,"recovery_query_failed");return}
+ if !s.authorize(p,"update",authz.Resource{Type:"recovery_plan",ID:id,TenantID:p.TenantID,AssignedUserID:p.UserID,Sensitivity:"standard"},"case_management",false){writeError(w,403,"coordinator_assignment_required");return}
+ if !validCoordinatorRecoveryTransition(current,in.Status){writeError(w,409,"recovery_transition_not_allowed");return}
+ var v recoveryPlan;var raw string
+ err=tx.QueryRow(r.Context(),`UPDATE recovery.plans SET status=$2 WHERE id=$1::uuid
+ RETURNING id::text,status,goals::text,created_at,updated_at`,id,in.Status).Scan(&v.ID,&v.Status,&raw,&v.CreatedAt,&v.UpdatedAt)
+ if err!=nil{writeError(w,500,"recovery_update_failed");return}
+ if err=json.Unmarshal([]byte(raw),&v.Goals);err!=nil{writeError(w,500,"recovery_data_invalid");return}
+ if err=s.audit(r.Context(),tx,p,"review_status","recovery_plan",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,v)
+}
+
 func(s *Server)createRecoveryPlan(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"create",authz.Resource{Type:"recovery_plan",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"self_access",false){writeError(w,403,"abac_denied");return}
@@ -90,7 +135,7 @@ func(s *Server)updateRecoveryPlanStatus(w http.ResponseWriter,r *http.Request){
  if err!=nil{writeError(w,500,"recovery_query_failed");return}
  if !validRecoveryTransition(current,in.Status){writeError(w,409,"recovery_transition_not_allowed");return}
  var v recoveryPlan;var raw string
- err=tx.QueryRow(r.Context(),`UPDATE recovery.plans SET status=$2,updated_at=now() WHERE id=$1::uuid
+ err=tx.QueryRow(r.Context(),`UPDATE recovery.plans SET status=$2 WHERE id=$1::uuid
  RETURNING id::text,status,goals::text,created_at,updated_at`,id,in.Status).Scan(&v.ID,&v.Status,&raw,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,500,"recovery_update_failed");return}
  if err=json.Unmarshal([]byte(raw),&v.Goals);err!=nil{writeError(w,500,"recovery_data_invalid");return}
@@ -109,6 +154,15 @@ func validRecoveryTransition(current,next string)bool{
  case "draft":return next=="active"||next=="cancelled"
  case "active":return next=="paused"||next=="completed"
  case "paused":return next=="active"||next=="cancelled"
+ default:return false
+ }
+}
+
+func validCoordinatorRecoveryTransition(current,next string)bool{
+ switch current{
+ case "draft":return next=="active"
+ case "active":return next=="paused"||next=="completed"
+ case "paused":return next=="active"||next=="completed"
  default:return false
  }
 }
