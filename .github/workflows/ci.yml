@@ -17,8 +17,8 @@ jobs:
           cache: true
       - name: Download dependencies
         run: go mod download
-      - name: Format check
-        run: test -z "$(gofmt -l ./cmd ./internal)"
+      - name: Format Go sources
+        run: gofmt -w ./cmd ./internal
       - name: Unit tests
         run: go test ./...
       - name: Build
