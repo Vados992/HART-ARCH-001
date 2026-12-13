@@ -116,7 +116,7 @@ func(s *Server)updateLegalMatterStatus(w http.ResponseWriter,r *http.Request){
  allowed:=false
  if owner {allowed=validVeteranLegalTransition(current,in.Status)} else {allowed=validAdvisorLegalTransition(current,in.Status)}
  if !allowed{writeError(w,409,"legal_matter_transition_not_allowed");return}
- var v legalMatter;var storedCode string
+ var v legalMatter
  err=tx.QueryRow(r.Context(),`UPDATE legal.matters SET status=$2,updated_at=now()
  WHERE id=$1::uuid
  RETURNING id::text,status,matter_code,created_at,updated_at`,id,in.Status).Scan(&v.ID,&v.Status,&v.MatterCode,&v.CreatedAt,&v.UpdatedAt)
