@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS partners.referrals (
  veteran_id uuid NOT NULL REFERENCES veteran.profiles(id),
  tenant_id uuid NOT NULL,
  organization_id uuid NOT NULL REFERENCES partners.organizations(id),
- service_type text NOT NULL CHECK(service_type IN ('medical','rehabilitation','psychological','social','legal','employment','education','housing','benefits')),
+ service_type text NOT NULL CHECK(service_type IN ('social','legal','employment','education','housing','benefits')),
  organization_name_snapshot text NOT NULL DEFAULT '',
  status text NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','withdrawn')),
  consent_version text NOT NULL CHECK(consent_version='1.0'),
