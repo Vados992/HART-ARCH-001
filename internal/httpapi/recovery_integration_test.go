@@ -169,7 +169,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if referralList.Code!=http.StatusOK||!strings.Contains(referralList.Body.String(),referral.ID){t.Fatalf("veteran referral list failed: %d %s",referralList.Code,referralList.Body.String())}
  outsiderReferral:=call(http.MethodPost,"/v1/partners/referrals","fixture-b",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
  if outsiderReferral.Code!=http.StatusNotFound{t.Fatalf("cross-tenant partner reference must be hidden: %d %s",outsiderReferral.Code,outsiderReferral.Body.String())}
- if _,err:=migrator.Exec(ctx,`UPDATE partners.organizations SET verified_at=NULL WHERE id=$1::uuid`,partnerID);err!=nil{t.Fatal(err)}
+ delistTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=delistTx.Exec(ctx,`UPDATE partners.organizations SET verified_at=NULL WHERE id=$1::uuid`,partnerID);err!=nil{_ = delistTx.Rollback(ctx);t.Fatal(err)}
+ if err:=delistTx.Commit(ctx);err!=nil{t.Fatal(err)}
  referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"fixture-a",`{"status":"withdrawn"}`)
  if referralWithdrawn.Code!=http.StatusOK||!strings.Contains(referralWithdrawn.Body.String(),"Verified Housing Partner"){t.Fatalf("partner referral withdrawal failed: %d %s",referralWithdrawn.Code,referralWithdrawn.Body.String())}
  referralWithdrawnAgain:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"fixture-a",`{"status":"withdrawn"}`)
