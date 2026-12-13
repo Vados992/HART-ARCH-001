@@ -69,6 +69,16 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+  container-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+      - name: Build API container
+        run: docker build --tag hart-api:ci .
   secret-scan:
     runs-on: ubuntu-latest
     steps:
