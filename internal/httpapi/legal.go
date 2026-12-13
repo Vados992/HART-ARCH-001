@@ -101,12 +101,12 @@ func(s *Server)updateLegalMatterStatus(w http.ResponseWriter,r *http.Request){
  if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
  in.Status=strings.TrimSpace(in.Status)
  var owner bool
- var assignedTo *string
- err:=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM veteran.profiles v WHERE v.id=m.veteran_id AND v.user_id=authz.current_user_id()),m.assigned_to::text
+ var assignedTo string
+ err:=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM veteran.profiles v WHERE v.id=m.veteran_id AND v.user_id=authz.current_user_id()),COALESCE(m.assigned_to::text,'')
  FROM legal.matters m WHERE m.id=$1::uuid AND m.tenant_id=$2::uuid FOR UPDATE`,id,p.TenantID).Scan(&owner,&assignedTo)
  if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"legal_matter_not_found");return}
  if err!=nil{writeError(w,500,"legal_matter_query_failed");return}
- assigned:=assignedTo!=nil&&*assignedTo==p.UserID
+ assigned:=assignedTo!=""&&assignedTo==p.UserID
  if owner {
   if !s.authorize(p,"update",authz.Resource{Type:"legal_matter",ID:id,TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"abac_denied");return}
  } else if assigned {
