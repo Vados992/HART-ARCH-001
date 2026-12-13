@@ -1,0 +1,77 @@
+package authz
+
+import "strings"
+
+type Subject struct {
+	ID string
+	TenantID string
+	Roles []string
+	Attributes map[string]string
+}
+
+type Resource struct {
+	Type string
+	ID string
+	TenantID string
+	OwnerID string
+	AssignedUserID string
+	Sensitivity string
+	Attributes map[string]string
+}
+
+type RequestContext struct {
+	Purpose string
+	RequestID string
+	StepUpAuthenticated bool
+	TreatmentRelationship bool
+}
+
+type Decision struct {
+	Allow bool
+	Reason string
+}
+
+func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
+	deny := func(reason string) Decision { return Decision{Allow:false, Reason:reason} }
+	allow := func(reason string) Decision { return Decision{Allow:true, Reason:reason} }
+
+	if strings.TrimSpace(s.ID)=="" || strings.TrimSpace(s.TenantID)=="" { return deny("missing_verified_subject_or_tenant") }
+	if strings.TrimSpace(r.TenantID)=="" || r.TenantID!=s.TenantID { return deny("tenant_boundary_violation") }
+	if strings.TrimSpace(action)=="" || strings.TrimSpace(r.Type)=="" { return deny("incomplete_authorization_request") }
+
+	self := r.OwnerID!="" && r.OwnerID==s.ID
+	assigned := r.AssignedUserID!="" && r.AssignedUserID==s.ID
+	has := func(role string) bool { for _,v:=range s.Roles { if v==role { return true } }; return false }
+	switch r.Sensitivity {
+	case "clinical":
+		if action=="read" && self && c.Purpose=="self_access" { return allow("veteran_self_access") }
+		if has("clinician") && assigned && c.TreatmentRelationship && c.StepUpAuthenticated && c.Purpose=="care_delivery" && (action=="read" || action=="create" || action=="update") {
+			return allow("assigned_clinician_care_delivery")
+		}
+		return deny("clinical_data_requires_assigned_clinician_and_care_purpose")
+	case "psychological":
+		if action=="read" && self && c.Purpose=="self_access" { return allow("veteran_self_access") }
+		if has("psychologist") && assigned && c.StepUpAuthenticated && c.Purpose=="psychological_support" && (action=="read" || action=="create" || action=="update") {
+			return allow("assigned_psychologist_support")
+		}
+		return deny("psychological_data_requires_assigned_specialist_and_purpose")
+	}
+	if r.Sensitivity!="" && r.Sensitivity!="standard" { return deny("unknown_sensitivity_class") }
+
+	if self {
+		switch action { case "read","create","update": return allow("owner_access") }
+	}
+	if assigned {
+		switch action {
+		case "read":
+			if has("coordinator") || has("social_worker") || has("legal_advisor") { return allow("assigned_case_read") }
+		case "update":
+			if has("coordinator") || has("social_worker") || has("legal_advisor") { return allow("assigned_case_update") }
+		}
+	}
+	if has("admin") && (action=="read" || action=="create" || action=="update") && r.Type!="clinical_record" && r.Type!="psychological_record" {
+		return allow("tenant_admin_nonclinical")
+	}
+	if has("auditor") && action=="read" && r.Sensitivity=="standard" { return allow("auditor_read_standard") }
+	return deny("no_matching_abac_policy")
+}
