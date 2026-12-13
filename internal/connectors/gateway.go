@@ -38,7 +38,11 @@ func NewGateway(cfg ProviderConfig)(*Gateway,error){
  if strings.TrimSpace(cfg.Name)==""||cfg.ClientID==""||cfg.ClientSecret==""{return nil,errors.New("provider identity and OAuth credentials are required")}
  base,err:=url.ParseRequestURI(cfg.BaseURL);if err!=nil||base.Scheme!="https"||base.Host==""||base.User!=nil||base.RawQuery!=""||base.Fragment!=""{return nil,errors.New("provider base URL must be HTTPS and contain no query or fragment")}
  token,err:=url.ParseRequestURI(cfg.TokenURL);if err!=nil||token.Scheme!="https"||token.Host==""||token.User!=nil||token.Fragment!=""{return nil,errors.New("provider token URL must be HTTPS and contain no fragment")}
- client:=&http.Client{Timeout:10*time.Second}\n if cfg.HTTPClient!=nil{client=cfg.HTTPClient.Clone()}\n // Provider redirects are never followed: a redirect could otherwise turn a trusted\n // connector request into an unreviewed destination or credential-forwarding path.\n client.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
+ client:=&http.Client{Timeout:10*time.Second}
+ if cfg.HTTPClient!=nil{client=cfg.HTTPClient.Clone()}
+ // Provider redirects are never followed: a redirect could otherwise turn a trusted
+ // connector request into an unreviewed destination or credential-forwarding path.
+ client.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
  return &Gateway{cfg:cfg,base:base,tokenURL:token,client:client},nil
 }
 
@@ -48,7 +52,7 @@ func(g *Gateway)Do(ctx context.Context,method,path,requestID,idempotencyKey stri
  switch method{case http.MethodGet,http.MethodPost,http.MethodPut,http.MethodPatch,http.MethodDelete:default:return GatewayResponse{},errors.New("unsupported connector HTTP method")}
  if len(body)>1<<20{return GatewayResponse{},errors.New("connector request body exceeds 1 MiB")}
  rel,err:=url.ParseRequestURI(path)
- if err!=nil||rel.IsAbs()||rel.Host!=""||rel.User!=nil||rel.Fragment!=""||!strings.HasPrefix(rel.Path,"/")||strings.Contains(rel.Path,".."){return GatewayResponse{},ErrUnsafeTarget}
+ if err!=nil||rel.IsAbs()||rel.Host!=""||rel.User!=nil||rel.Fragment!=""||!strings.HasPrefix(rel.Path,"/")||strings.Contains(rel.Path,"..")||strings.Contains(path,"\\"){return GatewayResponse{},ErrUnsafeTarget}
  target:=g.base.ResolveReference(rel)
  if target.Scheme!="https"||!strings.EqualFold(target.Host,g.base.Host){return GatewayResponse{},ErrUnsafeTarget}
  token,err:=g.accessToken(ctx);if err!=nil{return GatewayResponse{},err}
