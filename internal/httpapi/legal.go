@@ -72,7 +72,7 @@ func(s *Server)createLegalMatter(w http.ResponseWriter,r *http.Request){
 
 func(s *Server)listAssignedLegalMatters(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
- if !hasRole(p.Roles,"legal_advisor"){writeError(w,403,"legal_advisor_role_required");return}
+ if !s.authorize(p,"read",authz.Resource{Type:"legal_matter",TenantID:p.TenantID,AssignedUserID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"legal_advisor_role_required");return}
  rows,err:=tx.Query(r.Context(),`SELECT m.id::text,m.status,m.summary,m.created_at,m.updated_at
  FROM legal.matters m
  WHERE m.tenant_id=$1::uuid AND m.assigned_to=$2::uuid
