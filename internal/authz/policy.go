@@ -83,6 +83,7 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		switch action { case "read","create","update": return allow("owner_access") }
 	}
 	if assigned {
+		if r.Type=="support_case" && r.Attributes["category"]=="employment" && has("employer_partner") && (action=="read"||action=="update") { return allow("assigned_employment_partner_case") }
 		switch action {
 		case "read":
 			if has("coordinator") || has("social_worker") || has("legal_advisor") { return allow("assigned_case_read") }
