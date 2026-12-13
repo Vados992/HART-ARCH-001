@@ -24,7 +24,7 @@ func TestPostgresMigrationsAndTransactionLocalContext(t *testing.T) {
  if err:=pool.QueryRow(ctx,`SELECT count(*) FROM public.hart_schema_migrations`).Scan(&count);err!=nil{t.Fatal(err)}
  if count<4{t.Fatalf("expected at least four recorded migrations, got %d",count)}
 
- conn,err:=runtimePool.Acquire(ctx);if err!=nil{t.Fatal(err)};defer conn.Release()
+ conn,err:=pool.Acquire(ctx);if err!=nil{t.Fatal(err)};defer conn.Release()
  tx,err:=conn.Begin(ctx);if err!=nil{t.Fatal(err)}
  if _,err=tx.Exec(ctx,`SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id',$2,true),set_config('app.purpose',$3,true)`,
   "00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002","self_access");err!=nil{t.Fatal(err)}
@@ -66,7 +66,7 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  }
 
  // The veteran can see only their own tenant's case.
- tx,err:=authz.BeginScopedTx(ctx,pool,authz.VerifiedContext{SubjectID:userA,TenantID:tenantA,ExternalSubject:subjectA,Purpose:"case_management",RequestID:uuid.NewString()})
+ tx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userA,TenantID:tenantA,ExternalSubject:subjectA,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  var visible int
  if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases`).Scan(&visible);err!=nil{t.Fatal(err)}
@@ -84,7 +84,7 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  if err:=tx.Commit(ctx);err!=nil{t.Fatal(err)}
 
  // Reusing the same physical connection must not retain transaction-local identity.
- conn,err:=pool.Acquire(ctx);if err!=nil{t.Fatal(err)}
+ conn,err:=runtimePool.Acquire(ctx);if err!=nil{t.Fatal(err)}
  tx2,err:=conn.Begin(ctx);if err!=nil{conn.Release();t.Fatal(err)}
  if _,err:=tx2.Exec(ctx,`SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id',$2,true),set_config('app.subject',$3,true)`,userA,tenantA,subjectA);err!=nil{_ = tx2.Rollback(ctx);conn.Release();t.Fatal(err)}
  if err:=tx2.Commit(ctx);err!=nil{conn.Release();t.Fatal(err)}
