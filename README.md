@@ -37,6 +37,11 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
 - GET /v1/employment/opportunities
+- GET /v1/legal/matters
+- POST /v1/legal/matters
+- GET /v1/legal/assigned
+- POST /v1/legal/matters/{id}/assign
+- PATCH /v1/legal/matters/{id}
 - GET /v1/connectors/status
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation (admin/auditor only)
