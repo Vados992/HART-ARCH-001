@@ -123,6 +123,9 @@ export const hartApi = {
     request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   recoveryPlans: async (token: string) => (await request<{ items: RecoveryPlan[] }>("/v1/recovery/plans", token)).items,
+  assignedRecoveryPlans: async (token: string) => (await request<{ items: RecoveryPlan[] }>("/v1/recovery/assigned", token)).items,
+  reviewAssignedRecoveryPlan: (token: string, id: string, status: string) =>
+    request<RecoveryPlan>(`/v1/recovery/assigned/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
   createRecoveryPlan: (token: string, goals: string[]) =>
     request<RecoveryPlan>("/v1/recovery/plans", token, { method: "POST", body: JSON.stringify({ goals }) }),
   updateRecoveryPlanStatus: (token: string, id: string, status: string) =>
