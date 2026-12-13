@@ -60,7 +60,7 @@ func BeginScopedTx(ctx context.Context, pool *pgxpool.Pool, v VerifiedContext) (
 		set_config('app.step_up', $5, true),
 		set_config('app.subject', $6, true),
 		set_config('app.action', $7, true)`,
-		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated), v.ExternalSubject, func() string { if v.Action=="" { return "request" }; return v.Action }())
+		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated), v.ExternalSubject, action)
 	if err != nil { _ = tx.Rollback(ctx); return nil, err }
 	return tx, nil
 }
