@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Switch, Text,
-  TextInput, View, StyleSheet, Switch
+  TextInput, View, StyleSheet
 } from "react-native";
 import * as AuthSession from "expo-auth-session";
 import * as SecureStore from "expo-secure-store";
@@ -100,9 +100,6 @@ export default function App() {
         setSocialApplications(socialRows);
         setLegalMatters(legalRows);
         setOpportunities(opportunityRows);
-        setPartnerOrganizations(organizationRows);
-        setPartnerReferrals(referralRows);
-        setPartnerConsent(consent);
         setReferralConsent(consent);
         setPartnerOrganizations(organizations);
         setPartnerReferrals(referrals);
@@ -148,13 +145,14 @@ export default function App() {
       return;
     }
     const selected = partnerOrganizations.find(item => item.id === selectedOrganizationID);
+    const safeTypes = (item: PartnerOrganization) => item.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type));
     if (!selected) {
       setSelectedOrganizationID(partnerOrganizations[0].id);
-      setSelectedServiceType(partnerOrganizations[0].service_types[0] ?? "");
+      setSelectedServiceType(safeTypes(partnerOrganizations[0])[0] ?? "");
       return;
     }
-    if (!selected.service_types.includes(selectedServiceType)) {
-      setSelectedServiceType(selected.service_types[0] ?? "");
+    if (!safeTypes(selected).includes(selectedServiceType)) {
+      setSelectedServiceType(safeTypes(selected)[0] ?? "");
     }
   }, [partnerOrganizations, selectedOrganizationID, selectedServiceType]);
 
@@ -351,15 +349,15 @@ export default function App() {
             <View key={org.id} style={styles.caseRow}>
               <Button title={`${selectedOrganizationID === org.id ? "Selected: " : "Select: "}${org.name}`} onPress={() => {
                 setSelectedOrganizationID(org.id);
-                setSelectedServiceType(org.service_types[0] ?? "");
+                setSelectedServiceType(org.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type))[0] ?? "");
                 setAcceptedConsent(false);
               }} disabled={loading} />
-              <Text style={styles.caption}>{org.service_types.join(" · ")}</Text>
+              <Text style={styles.caption}>{org.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type)).join(" · ")}</Text>
             </View>
           )}
           {selectedOrganizationID ? <View style={styles.caseRow}>
             <Text style={styles.body}>Service type</Text>
-            {partnerOrganizations.find(org => org.id === selectedOrganizationID)?.service_types.map(type =>
+            {partnerOrganizations.find(org => org.id === selectedOrganizationID)?.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type)).map(type =>
               <Button key={type} title={`${selectedServiceType === type ? "✓ " : ""}${type}`} onPress={() => setSelectedServiceType(type)} disabled={loading} />
             )}
           </View> : null}
@@ -383,40 +381,6 @@ export default function App() {
         </View>
 
 
-        <View style={styles.card}>
-          <Text style={styles.section}>Verified partner referrals</Text>
-          <Text style={styles.body}>{partnerConsent?.text ?? "Referral consent information is unavailable."}</Text>
-          <Text style={styles.caption}>{partnerConsent?.disclosure ?? "Referral delivery status is not available."}</Text>
-          <View style={styles.switchRow}>
-            <Switch value={referralConsentAccepted} onValueChange={setReferralConsentAccepted} disabled={loading || !partnerConsent} />
-            <Text style={styles.body}>I accept this referral consent.</Text>
-          </View>
-          {partnerReferrals.length === 0 ? <Text style={styles.body}>No partner referrals.</Text> : partnerReferrals.map(referral =>
-            <View key={referral.id} style={styles.caseRow}>
-              <Text style={styles.caseTitle}>{referral.organization_name}</Text>
-              <Text style={styles.body}>{referral.service_type} · {referral.status}</Text>
-              <Text style={styles.caption}>External delivery: no</Text>
-              {referral.status === "submitted"
-                ? <Button title="Withdraw referral" onPress={() => runAction(() => hartApi.withdrawPartnerReferral(token, referral.id))} disabled={loading} />
-                : null}
-            </View>
-          )}
-          {partnerOrganizations.map(organization =>
-            <View key={organization.id} style={styles.caseRow}>
-              <Text style={styles.caseTitle}>{organization.name}</Text>
-              {organization.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type)).map(type =>
-                <Button key={type} title={`Request ${type.replaceAll("_", " ")} referral`}
-                  onPress={() => runAction(() => hartApi.createPartnerReferral(token, {
-                    organization_id: organization.id,
-                    service_type: type,
-                    consent_version: partnerConsent?.version ?? "",
-                    accepted: referralConsentAccepted
-                  }))}
-                  disabled={loading || !referralConsentAccepted || !partnerConsent} />
-              )}
-            </View>
-          )}
-        </View>
         <View style={styles.card}>
           <Text style={styles.section}>Employment opportunities</Text>
           {opportunities.length === 0 ? <Text style={styles.body}>No published opportunities are currently available.</Text> : opportunities.map(item =>
@@ -447,7 +411,6 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, backgroundColor: "#fff" },
   multiline: { minHeight: 90, textAlignVertical: "top" },
   caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10, gap: 4 },
-  switchRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   caseTitle: { fontWeight: "600", color: "#172b45" }
 });
