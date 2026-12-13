@@ -1,9 +1,10 @@
 package store
 
-import(
+import (
  "context"
  "embed"
  "fmt"
+ "sort"
  "strings"
  "time"
 
@@ -21,14 +22,23 @@ func Open(ctx context.Context,dsn string)(*pgxpool.Pool,error){
  if err:=pool.Ping(ping);err!=nil{pool.Close();return nil,err}
  return pool,nil
 }
+
+// Migrate applies each embedded migration once. Files own their transaction boundaries;
+// executing them inside an additional pgx transaction would break scripts containing BEGIN/COMMIT.
 func Migrate(ctx context.Context,db *pgxpool.Pool)error{
+ if _,err:=db.Exec(ctx,`CREATE TABLE IF NOT EXISTS public.hart_schema_migrations (
+  version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+ )`);err!=nil{return fmt.Errorf("create migration ledger: %w",err)}
  entries,err:=migrations.ReadDir("migrations");if err!=nil{return err}
+ sort.Slice(entries,func(i,j int)bool{return entries[i].Name()<entries[j].Name()})
  for _,e:=range entries{
   if e.IsDir()||!strings.HasSuffix(e.Name(),".sql"){continue}
+  var applied bool
+  if err:=db.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM public.hart_schema_migrations WHERE version=$1)`,e.Name()).Scan(&applied);err!=nil{return err}
+  if applied{continue}
   b,err:=migrations.ReadFile("migrations/"+e.Name());if err!=nil{return err}
-  tx,err:=db.Begin(ctx);if err!=nil{return err}
-  if _,err=tx.Exec(ctx,string(b));err!=nil{_ = tx.Rollback(ctx);return fmt.Errorf("migration %s: %w",e.Name(),err)}
-  if err=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit migration %s: %w",e.Name(),err)}
+  if _,err=db.Exec(ctx,string(b));err!=nil{return fmt.Errorf("migration %s: %w",e.Name(),err)}
+  if _,err=db.Exec(ctx,`INSERT INTO public.hart_schema_migrations(version) VALUES($1)`,e.Name());err!=nil{return fmt.Errorf("record migration %s: %w",e.Name(),err)}
  }
  return nil
 }
