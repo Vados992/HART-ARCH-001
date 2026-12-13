@@ -70,6 +70,30 @@ export type PartnerReferralConsent = {
   disclosure: string;
 };
 
+export type PartnerOrganization = {
+  id: string;
+  name: string;
+  service_types: string[];
+};
+
+export type PartnerReferral = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  service_type: string;
+  status: string;
+  consent_version: string;
+  consented_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PartnerReferralConsent = {
+  version: string;
+  text: string;
+  disclosure: string;
+};
+
 const API_URL = (process.env.EXPO_PUBLIC_HART_API_URL ?? "").replace(/\/$/, "");
 
 async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -121,6 +145,16 @@ export const hartApi = {
 
   employmentOpportunities: async (token: string) =>
     (await request<{ items: EmploymentOpportunity[] }>("/v1/employment/opportunities", token)).items,
+
+  partnerReferralConsent: (token: string) => request<PartnerReferralConsent>("/v1/partners/referral-consent", token),
+  partnerOrganizations: async (token: string) =>
+    (await request<{ items: PartnerOrganization[] }>("/v1/partners/organizations", token)).items,
+  partnerReferrals: async (token: string) =>
+    (await request<{ items: PartnerReferral[] }>("/v1/partners/referrals", token)).items,
+  createPartnerReferral: (token: string, input: { organization_id: string; service_type: string; consent_version: string; accepted: boolean }) =>
+    request<{ referral: PartnerReferral; external_delivery: boolean }>("/v1/partners/referrals", token, { method: "POST", body: JSON.stringify(input) }),
+  withdrawPartnerReferral: (token: string, id: string) =>
+    request<PartnerReferral>(`/v1/partners/referrals/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) }),
 
   partnerReferralConsent: (token: string) =>
     request<PartnerReferralConsent>("/v1/partners/referral-consent", token),
