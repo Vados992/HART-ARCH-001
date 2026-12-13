@@ -1,11 +1,11 @@
 # Implementation status — feature/hart-platform-completion
 
-## Verified in CI
+## Implemented slices — CI status pending for current HEAD
 
 The following engineering slices have been committed to this branch. The latest branch CI must be checked after the newest legal workflow commits; do not infer passing status from earlier runs.
 
 - **Identity middleware:** protected HTTP routes validate opaque OAuth 2.0 access tokens through RFC 7662 introspection, reject inactive/expired tokens, optionally validate issuer/audience, and resolve the IdP subject through a trusted, pre-provisioned authz.identities mapping. Tenant, internal user ID, roles, purpose and step-up are never accepted from client request data.
-- **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
+- **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, server-derived operation action, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
 - **ABAC:** deny-by-default ABAC checks are invoked by the currently registered protected handlers. Case-list results are checked row by row after database RLS filtering. Clinical and psychological routes are deliberately not exposed.
 - **PostgreSQL RLS:** CI provisions PostgreSQL 16 and a non-superuser runtime role without BYPASSRLS or protected-table ownership. Integration tests cover migration idempotency, cross-tenant row isolation, spoofed-tenant inserts, unassigned coordinator denial, transaction-local context reset on a reused connection, tenant-scoped audit writes, OIDC middleware and tenant-scoped recovery workflow behavior.
 - **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
@@ -13,8 +13,8 @@ The following engineering slices have been committed to this branch. The latest 
 - **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
 - **HART-SOCIAL:** veteran self-service application list/create/withdraw plus assigned social-worker queue and review transitions. RLS separates self_access from social_support purpose, checks active veteran assignments, and database triggers enforce status transitions. Evidence/document handling, notifications, approval criteria and closure workflows remain incomplete.
 - **HART-WORK:** authenticated tenant-scoped read-only employment opportunity directory. Candidate profiles, employer onboarding, applications, consent and matching are not implemented.
-- **HART-LEGAL:** structured legal intake by allowlisted matter code, veteran list/withdrawal, and an assigned legal-adviser queue with controlled review transitions. RLS is purpose-bound to legal_assistance; tenant administrators do not receive blanket matter access.
-- **HART-PARTNERS:** verified tenant-scoped partner directory, consent-versioned internal referral creation, veteran referral history and withdrawal. Referrals are not transmitted to partner organizations; partner onboarding and external partner workflows remain disabled.
+- **HART-LEGAL:** structured legal intake by allowlisted matter code, veteran list/withdrawal, assigned legal-adviser queue and coordinator assignment. Coordinator RLS access is restricted to the server-derived assign_legal_matter operation; tenant administrators do not receive blanket matter access.
+- **HART-PARTNERS:** verified tenant-scoped partner directory, consent-versioned internal referral creation, veteran referral history and withdrawal. Referrals are not transmitted to partner organizations. A restricted partner_verifier application role can create unverified registry records and verify them under RLS; there is no public onboarding/verification API. The consent wording still requires legal review before production use.
 - **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed unless at least five distinct veterans contribute to a group. A protected summary endpoint exposes stored aggregates. The workload runs under a separate hart_analytics database login and a provisioned tenant service identity with the analytics_service role; the API runtime is read-only for stored aggregates.
 - **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
 - **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
@@ -46,12 +46,9 @@ The following engineering slices have been committed to this branch. The latest 
 - GET /v1/legal/assigned
 - POST /v1/legal/matters/{id}/assign
 - PATCH /v1/legal/matters/{id}
-- POST /v1/legal/matters
-- GET /v1/legal/assigned
-- PATCH /v1/legal/matters/{id}
 - GET /v1/connectors/status
 
-Every route above is registered through the verified middleware and uses the scoped request transaction for protected database operations. /healthz and /readyz are operational health endpoints.
+All data-bearing endpoints above use verified middleware and scoped request transactions. The static referral-consent text endpoint contains no user data. /healthz and /readyz are operational health endpoints.
 
 ## Still incomplete
 
