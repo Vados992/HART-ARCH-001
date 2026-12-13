@@ -9,7 +9,7 @@
 | HART-PSY | Psychological | Separate confidential records; psychologist-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
 | HART-SOCIAL | Social | Benefits navigation and service applications | Self-service application list/create/withdraw with allowlisted services; staff review workflow incomplete |
 | HART-LEGAL | Legal | Legal matters, assignments and case notes | Schema/RLS foundation; legal workflow not implemented |
-| HART-WORK | Employment | Skills, training and employment opportunities | Opportunity schema only; candidate and employer workflows not implemented |
+| HART-WORK | Employment | Skills, training and employment opportunities | Tenant-scoped read-only opportunity directory; applications and matching incomplete |
 | HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Basic tenant-scoped request list/create; full coordinator lifecycle incomplete |
 | HART-PARTNERS | Partner network | Verified organizations and referral agreements | Tenant-scoped verified directory read; onboarding and referral workflows incomplete |
 | HART-AI | Assisted navigation | OCR and service navigation; no diagnosis or autonomous decisions | Deterministic verified-directory retrieval only; no generative model service |
