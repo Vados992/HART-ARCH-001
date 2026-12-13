@@ -95,6 +95,7 @@ jobs:
           grep -q 'kind: Deployment' /tmp/hart-k8s.yaml
           grep -q 'kind: Job' /tmp/hart-k8s.yaml
           grep -q 'kind: Ingress' /tmp/hart-k8s.yaml
+          grep -q 'kind: CronJob' /tmp/hart-k8s.yaml
   secret-scan:
     runs-on: ubuntu-latest
     steps:
