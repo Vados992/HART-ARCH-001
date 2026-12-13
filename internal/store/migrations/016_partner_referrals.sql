@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS partners.referrals (
  organization_name_snapshot text NOT NULL DEFAULT '',
  status text NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','withdrawn')),
  consent_version text NOT NULL CHECK(consent_version='1.0'),
- consented_at timestamptz NOT NULL CHECK(consented_at<=now()),
+ consented_at timestamptz NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now()
 );
