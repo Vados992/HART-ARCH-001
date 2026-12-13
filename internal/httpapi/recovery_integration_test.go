@@ -54,7 +54,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   token:=r.Form.Get("token")
   subject:=""
-  switch token{case "recovery-token-a":subject=a.subject;case "recovery-token-b":subject=b.subject;case "legal-advisor-token":subject=advisorSubject;case "case-coordinator-token":subject=coordinatorSubject;case "case-worker-token":subject=workerSubject}
+  switch token{case "fixture-a":subject=a.subject;case "fixture-b":subject=b.subject;case "fixture-law":subject=advisorSubject;case "fixture-coord":subject=coordinatorSubject;case "fixture-worker":subject=workerSubject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
@@ -67,57 +67,57 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
- caseCreated:=call(http.MethodPost,"/v1/cases","recovery-token-a",`{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
+ caseCreated:=call(http.MethodPost,"/v1/cases","fixture-a",`{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
  if caseCreated.Code!=http.StatusCreated{t.Fatalf("case creation failed: %d %s",caseCreated.Code,caseCreated.Body.String())}
  var caseRecord caseItem
  if err:=json.Unmarshal(caseCreated.Body.Bytes(),&caseRecord);err!=nil{t.Fatal(err)}
- coordinatorQueue:=call(http.MethodGet,"/v1/cases","case-coordinator-token","")
+ coordinatorQueue:=call(http.MethodGet,"/v1/cases","fixture-coord","")
  if coordinatorQueue.Code!=http.StatusOK||!strings.Contains(coordinatorQueue.Body.String(),caseRecord.ID){t.Fatalf("coordinator queue did not include tenant case: %d %s",coordinatorQueue.Code,coordinatorQueue.Body.String())}
  assignmentBody:="{\"user_id\":\""+workerUser+"\",\"relationship\":\"social_support\"}"
- assignedCase:=call(http.MethodPost,"/v1/cases/"+caseRecord.ID+"/assign","case-coordinator-token",assignmentBody)
+ assignedCase:=call(http.MethodPost,"/v1/cases/"+caseRecord.ID+"/assign","fixture-coord",assignmentBody)
  if assignedCase.Code!=http.StatusOK{t.Fatalf("case assignment failed: %d %s",assignedCase.Code,assignedCase.Body.String())}
- workerQueue:=call(http.MethodGet,"/v1/cases","case-worker-token","")
+ workerQueue:=call(http.MethodGet,"/v1/cases","fixture-worker","")
  if workerQueue.Code!=http.StatusOK||!strings.Contains(workerQueue.Body.String(),caseRecord.ID){t.Fatalf("assigned worker cannot see case: %d %s",workerQueue.Code,workerQueue.Body.String())}
- caseWaiting:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","case-worker-token",`{"status":"waiting"}`)
+ caseWaiting:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-worker",`{"status":"waiting"}`)
  if caseWaiting.Code!=http.StatusOK{t.Fatalf("assigned worker status update failed: %d %s",caseWaiting.Code,caseWaiting.Body.String())}
- outsiderCase:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","recovery-token-b",`{"status":"closed"}`)
+ outsiderCase:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-b",`{"status":"closed"}`)
  if outsiderCase.Code!=http.StatusNotFound{t.Fatalf("unrelated tenant must not see case: %d %s",outsiderCase.Code,outsiderCase.Body.String())}
 
- created:=call(http.MethodPost,"/v1/recovery/plans","recovery-token-a",`{"goals":["mobility","employment","housing"]}`)
+ created:=call(http.MethodPost,"/v1/recovery/plans","fixture-a",`{"goals":["mobility","employment","housing"]}`)
  if created.Code!=http.StatusCreated{t.Fatalf("create failed: %d %s",created.Code,created.Body.String())}
  var plan recoveryPlan
  if err:=json.Unmarshal(created.Body.Bytes(),&plan);err!=nil{t.Fatal(err)}
  if plan.ID==""||plan.Status!="draft"||len(plan.Goals)!=3{t.Fatalf("unexpected plan response: %+v",plan)}
 
- listed:=call(http.MethodGet,"/v1/recovery/plans","recovery-token-a","")
+ listed:=call(http.MethodGet,"/v1/recovery/plans","fixture-a","")
  if listed.Code!=http.StatusOK||!strings.Contains(listed.Body.String(),plan.ID){t.Fatalf("owner cannot list own plan: %d %s",listed.Code,listed.Body.String())}
 
- activated:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"recovery-token-a",`{"status":"active"}`)
+ activated:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-a",`{"status":"active"}`)
  if activated.Code!=http.StatusOK{t.Fatalf("valid transition failed: %d %s",activated.Code,activated.Body.String())}
- invalid:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"recovery-token-a",`{"status":"draft"}`)
+ invalid:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-a",`{"status":"draft"}`)
  if invalid.Code!=http.StatusConflict{t.Fatalf("invalid transition should be rejected: %d %s",invalid.Code,invalid.Body.String())}
 
- outsider:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"recovery-token-b",`{"status":"completed"}`)
+ outsider:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-b",`{"status":"completed"}`)
  if outsider.Code!=http.StatusNotFound{t.Fatalf("cross-tenant plan should be hidden: %d %s",outsider.Code,outsider.Body.String())}
- outsiderList:=call(http.MethodGet,"/v1/recovery/plans","recovery-token-b","")
+ outsiderList:=call(http.MethodGet,"/v1/recovery/plans","fixture-b","")
  if outsiderList.Code!=http.StatusOK||strings.Contains(outsiderList.Body.String(),plan.ID){t.Fatalf("cross-tenant plan leaked: %d %s",outsiderList.Code,outsiderList.Body.String())}
 
- socialCreated:=call(http.MethodPost,"/v1/social/applications","recovery-token-a",`{"service_code":"benefits_navigation"}`)
+ socialCreated:=call(http.MethodPost,"/v1/social/applications","fixture-a",`{"service_code":"benefits_navigation"}`)
  if socialCreated.Code!=http.StatusCreated{t.Fatalf("social application create failed: %d %s",socialCreated.Code,socialCreated.Body.String())}
  var application socialApplication
  if err:=json.Unmarshal(socialCreated.Body.Bytes(),&application);err!=nil{t.Fatal(err)}
  if application.Status!="submitted"||application.ServiceCode!="benefits_navigation"{t.Fatalf("unexpected social application: %+v",application)}
- socialList:=call(http.MethodGet,"/v1/social/applications","recovery-token-a","")
+ socialList:=call(http.MethodGet,"/v1/social/applications","fixture-a","")
  if socialList.Code!=http.StatusOK||!strings.Contains(socialList.Body.String(),application.ID){t.Fatalf("social application list failed: %d %s",socialList.Code,socialList.Body.String())}
- withdrawn:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ withdrawn:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"fixture-a",`{"status":"withdrawn"}`)
  if withdrawn.Code!=http.StatusOK{t.Fatalf("social application withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
- repeatedWithdrawal:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ repeatedWithdrawal:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"fixture-a",`{"status":"withdrawn"}`)
  if repeatedWithdrawal.Code!=http.StatusConflict{t.Fatalf("repeated withdrawal should be rejected: %d %s",repeatedWithdrawal.Code,repeatedWithdrawal.Body.String())}
 
- opportunities:=call(http.MethodGet,"/v1/employment/opportunities","recovery-token-a","")
+ opportunities:=call(http.MethodGet,"/v1/employment/opportunities","fixture-a","")
  if opportunities.Code!=http.StatusOK||!strings.Contains(opportunities.Body.String(),"Read-only opportunity discovery"){t.Fatalf("employment directory access failed: %d %s",opportunities.Code,opportunities.Body.String())}
 
- legalCreated:=call(http.MethodPost,"/v1/legal/matters","recovery-token-a",`{"matter_code":"benefits_appeal"}`)
+ legalCreated:=call(http.MethodPost,"/v1/legal/matters","fixture-a",`{"matter_code":"benefits_appeal"}`)
  if legalCreated.Code!=http.StatusCreated{t.Fatalf("legal matter create failed: %d %s",legalCreated.Code,legalCreated.Body.String())}
  var matter legalMatter
  if err:=json.Unmarshal(legalCreated.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
@@ -126,14 +126,14 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if err!=nil{t.Fatal(err)}
  if _,err:=ownerAssignmentTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisorUser);err!=nil{_ = ownerAssignmentTx.Rollback(ctx);t.Fatal(err)}
  if err:=ownerAssignmentTx.Commit(ctx);err!=nil{t.Fatal(err)}
- advisorQueue:=call(http.MethodGet,"/v1/legal/assigned","legal-advisor-token","")
+ advisorQueue:=call(http.MethodGet,"/v1/legal/assigned","fixture-law","")
  if advisorQueue.Code!=http.StatusOK||!strings.Contains(advisorQueue.Body.String(),matter.ID){t.Fatalf("assigned legal advisor queue failed: %d %s",advisorQueue.Code,advisorQueue.Body.String())}
- advisorReview:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-advisor-token",`{"status":"awaiting_information"}`)
+ advisorReview:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law",`{"status":"awaiting_information"}`)
  if advisorReview.Code!=http.StatusOK{t.Fatalf("assigned advisor status transition failed: %d %s",advisorReview.Code,advisorReview.Body.String())}
- ownerWithdraw:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ ownerWithdraw:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-a",`{"status":"withdrawn"}`)
  if ownerWithdraw.Code!=http.StatusOK{t.Fatalf("veteran withdrawal failed: %d %s",ownerWithdraw.Code,ownerWithdraw.Body.String())}
 
- consent:=call(http.MethodGet,"/v1/partners/referral-consent","recovery-token-a","")
+ consent:=call(http.MethodGet,"/v1/partners/referral-consent","fixture-a","")
  if consent.Code!=http.StatusOK||!strings.Contains(consent.Body.String(),"not transmitted"){t.Fatalf("partner referral consent disclosure missing: %d %s",consent.Code,consent.Body.String())}
  var partnerID string
  err=migrator.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
@@ -141,25 +141,25 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if err!=nil{t.Fatal(err)}
  if _,err:=migrator.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
  VALUES($1::uuid,'Unverified Partner',ARRAY['housing'],NULL)`,a.tenant);err!=nil{t.Fatal(err)}
- directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","recovery-token-a","")
+ directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","fixture-a","")
  if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
- noConsent:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
+ noConsent:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
  if noConsent.Code!=http.StatusBadRequest{t.Fatalf("referral without affirmative consent should fail: %d %s",noConsent.Code,noConsent.Body.String())}
- referralCreated:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
+ referralCreated:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
  if referralCreated.Code!=http.StatusCreated{t.Fatalf("partner referral create failed: %d %s",referralCreated.Code,referralCreated.Body.String())}
  if !strings.Contains(referralCreated.Body.String(),`"external_delivery":false`){t.Fatalf("referral must not be sent to external partner: %s",referralCreated.Body.String())}
  var referralEnvelope struct{Referral partnerReferral `json:"referral"`}
  if err:=json.Unmarshal(referralCreated.Body.Bytes(),&referralEnvelope);err!=nil{t.Fatal(err)}
  referral:=referralEnvelope.Referral
  if referral.ID==""||referral.Status!="submitted"||referral.OrganizationName!="Verified Housing Partner"||referral.ConsentVersion!="1.0"{t.Fatalf("unexpected partner referral: %+v",referral)}
- referralList:=call(http.MethodGet,"/v1/partners/referrals","recovery-token-a","")
+ referralList:=call(http.MethodGet,"/v1/partners/referrals","fixture-a","")
  if referralList.Code!=http.StatusOK||!strings.Contains(referralList.Body.String(),referral.ID){t.Fatalf("veteran referral list failed: %d %s",referralList.Code,referralList.Body.String())}
- outsiderReferral:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-b",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
+ outsiderReferral:=call(http.MethodPost,"/v1/partners/referrals","fixture-b",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
  if outsiderReferral.Code!=http.StatusNotFound{t.Fatalf("cross-tenant partner reference must be hidden: %d %s",outsiderReferral.Code,outsiderReferral.Body.String())}
  if _,err:=migrator.Exec(ctx,`UPDATE partners.organizations SET verified_at=NULL WHERE id=$1::uuid`,partnerID);err!=nil{t.Fatal(err)}
- referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"fixture-a",`{"status":"withdrawn"}`)
  if referralWithdrawn.Code!=http.StatusOK||!strings.Contains(referralWithdrawn.Body.String(),"Verified Housing Partner"){t.Fatalf("partner referral withdrawal failed: %d %s",referralWithdrawn.Code,referralWithdrawn.Body.String())}
- referralWithdrawnAgain:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ referralWithdrawnAgain:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"fixture-a",`{"status":"withdrawn"}`)
  if referralWithdrawnAgain.Code!=http.StatusConflict{t.Fatalf("repeated partner referral withdrawal should fail: %d %s",referralWithdrawnAgain.Code,referralWithdrawnAgain.Body.String())}
 
 }
