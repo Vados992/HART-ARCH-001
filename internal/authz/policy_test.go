@@ -117,3 +117,12 @@ func TestSocialApplicationsRequireOwnerOrAssignedSocialWorkerPurpose(t *testing.
  admin:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
  if got:=Evaluate(admin,"read",Resource{Type:"social_application",TenantID:"t1",Sensitivity:"standard"},RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("admin must not receive blanket social application access: %+v",got)}
 }
+
+func TestEmploymentApplicationsAreVeteranOwnedAndPurposeBound(t *testing.T) {
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ own:=Resource{Type:"employment_application",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"}
+ if got:=Evaluate(veteran,"create",own,RequestContext{Purpose:"employment_support"});!got.Allow{t.Fatalf("veteran should create own employment application: %+v",got)}
+ if got:=Evaluate(veteran,"read",own,RequestContext{Purpose:"self_access"});got.Allow{t.Fatalf("employment application requires employment_support purpose: %+v",got)}
+ admin:=Subject{ID:"admin",TenantID:"t1",Roles:[]string{"admin"}}
+ if got:=Evaluate(admin,"read",Resource{Type:"employment_application",TenantID:"t1",Sensitivity:"standard"},RequestContext{Purpose:"employment_support"});got.Allow{t.Fatalf("admin must not receive blanket employment application access: %+v",got)}
+}
