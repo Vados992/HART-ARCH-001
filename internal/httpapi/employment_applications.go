@@ -63,13 +63,18 @@ func(s *Server)createEmploymentApplication(w http.ResponseWriter,r *http.Request
  err:=tx.QueryRow(r.Context(),`SELECT id::text FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid`,p.UserID,p.TenantID).Scan(&veteranID)
  if errors.Is(err,pgx.ErrNoRows){writeError(w,409,"veteran_profile_required");return}
  if err!=nil{writeError(w,500,"profile_query_failed");return}
+ var opportunityTitle string
+ err=tx.QueryRow(r.Context(),`SELECT title FROM employment.opportunities
+ WHERE id=$1::uuid AND tenant_id=$2::uuid AND active=true`,in.OpportunityID,p.TenantID).Scan(&opportunityTitle)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"active_opportunity_not_found");return}
+ if err!=nil{writeError(w,500,"employment_opportunity_query_failed");return}
  var v employmentApplication
  err=tx.QueryRow(r.Context(),`INSERT INTO employment.applications(veteran_id,tenant_id,opportunity_id,status,consent_version,consented_at)
  VALUES($1::uuid,$2::uuid,$3::uuid,'submitted',$4,now())
  RETURNING id::text,opportunity_id::text,opportunity_title_snapshot,status,consent_version,consented_at,created_at,updated_at`,
  veteranID,p.TenantID,in.OpportunityID,employmentConsentVersion).
  Scan(&v.ID,&v.OpportunityID,&v.OpportunityTitle,&v.Status,&v.ConsentVersion,&v.ConsentedAt,&v.CreatedAt,&v.UpdatedAt)
- if err!=nil{writeError(w,404,"active_opportunity_not_found");return}
+ if err!=nil{writeError(w,403,"employment_application_create_denied");return}
  if err=s.audit(r.Context(),tx,p,"create","employment_application",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
  writeJSON(w,201,map[string]any{"application":v,"external_delivery":false})
 }
