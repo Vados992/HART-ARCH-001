@@ -12,7 +12,7 @@ Runnable Go API foundation, PostgreSQL schema/migrations, OAuth 2.0 RFC 7662 tok
 cp .env.example .env
 docker compose up --build
 ```
-For native Go development, run `go mod tidy` once, then `go test ./...` and `go run ./cmd/hart-api`. The API applies migrations automatically only in development. Production migrations run as a separate deployment step with `MIGRATIONS_DATABASE_URL` using `go run ./cmd/hart-migrate`.
+For native Go development, run `go mod tidy` once, then `go test ./...` and `go run ./cmd/hart-api`. The API applies migrations automatically only in development. Production migrations run as a separate deployment step with `MIGRATIONS_DATABASE_URL` using the `/hart-migrate` binary. Tenant analytics refresh runs as a separate workload using `/hart-analytics` and a pre-provisioned `analytics_service` identity.
 
 Check `GET http://localhost:8080/healthz` and `GET /readyz`.
 
@@ -26,7 +26,8 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - PUT /v1/profile
 - GET /v1/cases
 - POST /v1/cases
-- GET /v1/connectors/status (admin/auditor only)
+- GET /v1/connectors/status
+- GET /v1/analytics/summary (admin/auditor only)
 
 ## Government integrations
 Diia, ЄДРВВ, ЕСОЗ and НСЗУ are NOT connected by default. This repository does not invent provider endpoints or claim authorization. Production integration requires official API documentation, agreements, legal grounds, scopes, sandbox credentials and security approval. Connector status only checks whether configuration values are present.
