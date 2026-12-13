@@ -27,7 +27,8 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - GET /v1/cases
 - POST /v1/cases
 - GET /v1/connectors/status
-- GET /v1/analytics/summary (admin/auditor only)
+- GET /v1/analytics/summary
+- GET /v1/ai/navigation (admin/auditor only)
 
 ## Government integrations
 Diia, ЄДРВВ, ЕСОЗ and НСЗУ are NOT connected by default. This repository does not invent provider endpoints or claim authorization. Production integration requires official API documentation, agreements, legal grounds, scopes, sandbox credentials and security approval. Connector status only checks whether configuration values are present.
