@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "HART",
+    "slug": "hart-veteran-support",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "hart",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "org.hart.platform.mobile" },
+    "android": { "package": "org.hart.platform.mobile" },
+    "plugins": ["expo-secure-store"]
+  }
+}
