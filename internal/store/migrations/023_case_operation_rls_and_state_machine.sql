@@ -169,6 +169,6 @@ FOR EACH ROW EXECUTE FUNCTION public.enforce_support_case_transition();
 
 REVOKE INSERT,UPDATE ON TABLE public.support_cases FROM hart_runtime;
 GRANT SELECT ON TABLE public.support_cases TO hart_runtime;
-GRANT INSERT(tenant_id,created_by,title,description,category) ON TABLE public.support_cases TO hart_runtime;
+GRANT INSERT(id,tenant_id,created_by,title,description,category) ON TABLE public.support_cases TO hart_runtime;
 GRANT UPDATE(assigned_to,status) ON TABLE public.support_cases TO hart_runtime;
 COMMIT;
