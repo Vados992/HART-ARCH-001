@@ -76,6 +76,9 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if err:=json.Unmarshal(caseCreated.Body.Bytes(),&caseRecord);err!=nil{t.Fatal(err)}
  coordinatorQueue:=call(http.MethodGet,"/v1/cases","fixture-coord","")
  if coordinatorQueue.Code!=http.StatusOK||!strings.Contains(coordinatorQueue.Body.String(),caseRecord.ID){t.Fatalf("coordinator queue did not include tenant case: %d %s",coordinatorQueue.Code,coordinatorQueue.Body.String())}
+ mismatchBody:="{\"user_id\":\""+advisorUser+"\",\"relationship\":\"legal_assistance\"}"
+ mismatch:=call(http.MethodPost,"/v1/cases/"+caseRecord.ID+"/assign","fixture-coord",mismatchBody)
+ if mismatch.Code!=http.StatusConflict{t.Fatalf("legal assignment to social case should be rejected: %d %s",mismatch.Code,mismatch.Body.String())}
  assignmentBody:="{\"user_id\":\""+workerUser+"\",\"relationship\":\"social_support\"}"
  assignedCase:=call(http.MethodPost,"/v1/cases/"+caseRecord.ID+"/assign","fixture-coord",assignmentBody)
  if assignedCase.Code!=http.StatusOK{t.Fatalf("case assignment failed: %d %s",assignedCase.Code,assignedCase.Body.String())}
