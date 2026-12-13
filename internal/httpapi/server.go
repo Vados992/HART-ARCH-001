@@ -51,6 +51,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/legal/matters",s.protect("legal_assistance",http.HandlerFunc(s.listLegalMatters)))
  m.Handle("POST /v1/legal/matters",s.protect("legal_assistance",http.HandlerFunc(s.createLegalMatter)))
  m.Handle("GET /v1/legal/assigned",s.protect("legal_assistance",http.HandlerFunc(s.listAssignedLegalMatters)))
+ m.Handle("GET /v1/legal/assignment-queue",s.protectAction("legal_assistance","assign_legal_matter",http.HandlerFunc(s.listLegalAssignmentQueue)))
  m.Handle("POST /v1/legal/matters/{id}/assign",s.protectAction("legal_assistance","assign_legal_matter",http.HandlerFunc(s.assignLegalMatter)))
  m.Handle("PATCH /v1/legal/matters/{id}",s.protect("legal_assistance",http.HandlerFunc(s.updateLegalMatterStatus)))
  m.Handle("POST /v1/social/applications",s.protect("self_access",http.HandlerFunc(s.createSocialApplication)))
