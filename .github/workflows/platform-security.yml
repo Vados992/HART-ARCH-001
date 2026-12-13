@@ -25,6 +25,7 @@ jobs:
           --health-retries 20
     env:
       HART_TEST_DATABASE_URL: postgres://hart_app:hart_app_test_password@localhost:5432/hart_test?sslmode=disable
+      HART_RUNTIME_DATABASE_URL: postgres://hart_runtime:hart_runtime_test_password@localhost:5432/hart_test?sslmode=disable
       PGPASSWORD: postgres_test_password
     steps:
       - uses: actions/checkout@v4
