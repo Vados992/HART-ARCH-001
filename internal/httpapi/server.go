@@ -65,7 +65,7 @@ func(s *Server) protect(purpose string,next http.Handler) http.Handler { return 
  var userID,tenantID string
  err=s.db.QueryRow(r.Context(),`SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`,p.Subject).Scan(&userID,&tenantID)
  if err!=nil { if errors.Is(err,pgx.ErrNoRows){writeError(w,403,"identity_not_provisioned");return};writeError(w,503,"identity_mapping_unavailable");return }
- requestID:=strings.TrimSpace(r.Header.Get("X-Request-ID"));if requestID==""||len(requestID)>128{requestID=uuid.NewString()}
+ requestID:=strings.TrimSpace(p.RequestID);if requestID==""||len(requestID)>128{requestID=uuid.NewString()}
  verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:p.Subject,Purpose:purpose,RequestID:requestID,StepUpAuthenticated:false}
  tx,err:=authz.BeginScopedTx(r.Context(),s.db,verified);if err!=nil{writeError(w,503,"scoped_transaction_unavailable");return}
  committed:=false;defer func(){if !committed{_ = tx.Rollback(context.Background())}}()
@@ -73,7 +73,7 @@ func(s *Server) protect(purpose string,next http.Handler) http.Handler { return 
  if err!=nil{writeError(w,503,"role_resolution_failed");return}
  roles:=[]string{};for rows.Next(){var role string;if err=rows.Scan(&role);err!=nil{rows.Close();writeError(w,503,"role_resolution_failed");return};roles=append(roles,role)}
  err=rows.Err();rows.Close();if err!=nil{writeError(w,503,"role_resolution_failed");return}
- principal:=requestPrincipal{Subject:p.Subject,UserID:userID,TenantID:tenantID,Scopes:p.Scopes,Roles:roles}
+ principal:=requestPrincipal{Subject:p.Subject,UserID:userID,TenantID:tenantID,RequestID:requestID,Scopes:p.Scopes,Roles:roles}
  ctx:=context.WithValue(r.Context(),principalKey{},principal);ctx=context.WithValue(ctx,transactionKey{},tx)
  recorder:=newBufferedResponse();next.ServeHTTP(recorder,r.WithContext(ctx))
  if err=tx.Commit(r.Context());err!=nil{writeError(w,500,"transaction_commit_failed");return}
@@ -85,7 +85,7 @@ func getTx(r *http.Request)pgx.Tx{tx,_:=r.Context().Value(transactionKey{}).(pgx
 func(s *Server)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,200,map[string]string{"status":"ok","service":"hart-api"})}
 func(s *Server)ready(w http.ResponseWriter,r *http.Request){c,x:=context.WithTimeout(r.Context(),2*time.Second);defer x();if e:=s.db.Ping(c);e!=nil{writeError(w,503,"database_unavailable");return};writeJSON(w,200,map[string]string{"status":"ready"})}
 func(s *Server)ensureUser(c context.Context,tx pgx.Tx,sub string)error{_,e:=tx.Exec(c,`INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT(subject) DO NOTHING`,sub);return e}
-func(s *Server)audit(c context.Context,tx pgx.Tx,p requestPrincipal,action,kind,id,requestID string)error{_,e:=tx.Exec(c,`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id) VALUES($1,$2,$3,$4,$5)`,p.Subject,action,kind,id,requestID);return e}
+func(s *Server)audit(c context.Context,tx pgx.Tx,p requestPrincipal,action,kind,id,requestID string)error{_,e:=tx.Exec(c,`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id) VALUES($1,$2,$3,$4,$5)`,p.Subject,action,kind,id,requestID,p.TenantID);return e}
 func(s *Server)me(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if !s.authorize(p,"read",authz.Resource{Type:"identity",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"self_access",false){writeError(w,403,"forbidden");return};if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};if e:=s.audit(r.Context(),tx,p,"read","identity",p.Subject,r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"subject":p.Subject,"user_id":p.UserID,"tenant_id":p.TenantID,"roles":p.Roles,"scopes":p.Scopes})}
 
 type caseInput struct{Title string `json:"title"`;Description string `json:"description"`;Category string `json:"category"`}
