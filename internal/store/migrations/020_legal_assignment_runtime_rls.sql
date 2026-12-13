@@ -3,6 +3,7 @@ ALTER TABLE authz.veteran_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE authz.veteran_assignments FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS veteran_assignment_read_scope ON authz.veteran_assignments;
 DROP POLICY IF EXISTS veteran_assignment_write_scope ON authz.veteran_assignments;
+DROP POLICY IF EXISTS veteran_assignment_update_scope ON authz.veteran_assignments;
 CREATE POLICY veteran_assignment_read_scope ON authz.veteran_assignments
 FOR SELECT USING (
  tenant_id=authz.current_tenant_id()
