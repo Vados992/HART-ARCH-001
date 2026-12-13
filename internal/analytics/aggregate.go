@@ -16,7 +16,7 @@ var ErrNotAnalyticsService = errors.New("analytics service role required")
 // AggregateSupportCases writes only tenant-scoped counts with a minimum cohort of five.
 // It never exports subject identifiers, case text, or individual case rows.
 func AggregateSupportCases(ctx context.Context,pool *pgxpool.Pool,verified authz.VerifiedContext)(int,error){
- if verified.Purpose!="administration" { return 0,authz.ErrInvalidVerifiedContext }
+ if verified.Purpose!="administration" || verified.Action!="aggregate_support_cases" { return 0,authz.ErrInvalidVerifiedContext }
  if err:=verified.Validate();err!=nil{return 0,err}
  tx,err:=authz.BeginScopedTx(ctx,pool,verified);if err!=nil{return 0,err}
  committed:=false
