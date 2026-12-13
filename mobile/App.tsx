@@ -6,7 +6,10 @@ import {
 import * as AuthSession from "expo-auth-session";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
-import { hartApi, Me, SupportCase } from "./src/api";
+import {
+  hartApi, Me, SupportCase, RecoveryPlan, SocialApplication,
+  LegalMatter, EmploymentOpportunity
+} from "./src/api";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -14,6 +17,27 @@ const ISSUER = process.env.EXPO_PUBLIC_OIDC_ISSUER ?? "";
 const CLIENT_ID = process.env.EXPO_PUBLIC_OIDC_CLIENT_ID ?? "";
 const REDIRECT_URI = AuthSession.makeRedirectUri({ scheme: "hart" });
 const TOKEN_KEY = "hart.access_token";
+
+const recoveryGoalLabels: Record<string, string> = {
+  mobility: "Mobility",
+  daily_living: "Daily living",
+  education: "Education",
+  employment: "Employment",
+  housing: "Housing",
+  social_connection: "Social connection",
+  legal_support: "Legal support",
+  benefits_access: "Benefits access",
+  community_participation: "Community participation"
+};
+
+const socialServiceLabels: Record<string, string> = {
+  benefits_navigation: "Benefits navigation",
+  housing_support: "Housing support",
+  employment_referral: "Employment referral",
+  education_referral: "Education referral",
+  transport_assistance: "Transport assistance",
+  family_support: "Family support"
+};
 
 export default function App() {
   const discovery = AuthSession.useAutoDiscovery(ISSUER);
@@ -24,15 +48,21 @@ export default function App() {
     scopes: ["openid", "profile"],
     usePKCE: true
   }, discovery);
+
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Me | null>(null);
   const [cases, setCases] = useState<SupportCase[]>([]);
+  const [plans, setPlans] = useState<RecoveryPlan[]>([]);
+  const [socialApplications, setSocialApplications] = useState<SocialApplication[]>([]);
+  const [legalMatters, setLegalMatters] = useState<LegalMatter[]>([]);
+  const [opportunities, setOpportunities] = useState<EmploymentOpportunity[]>([]);
+  const [selectedGoals, setSelectedGoals] = useState<string[]>(["mobility", "daily_living"]);
   const [loading, setLoading] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("navigation");
 
   const configured = Boolean(ISSUER && CLIENT_ID && process.env.EXPO_PUBLIC_HART_API_URL);
+  const isVeteran = Boolean(profile?.roles.includes("veteran"));
   const roleLabel = useMemo(() => {
     if (!profile) return "Not authenticated";
     if (profile.roles.includes("admin")) return "Administrator";
@@ -48,6 +78,24 @@ export default function App() {
       const rows = await hartApi.cases(accessToken);
       setProfile(me);
       setCases(rows);
+
+      if (me.roles.includes("veteran")) {
+        const [recoveryRows, socialRows, legalRows, opportunityRows] = await Promise.all([
+          hartApi.recoveryPlans(accessToken),
+          hartApi.socialApplications(accessToken),
+          hartApi.legalMatters(accessToken),
+          hartApi.employmentOpportunities(accessToken)
+        ]);
+        setPlans(recoveryRows);
+        setSocialApplications(socialRows);
+        setLegalMatters(legalRows);
+        setOpportunities(opportunityRows);
+      } else {
+        setPlans([]);
+        setSocialApplications([]);
+        setLegalMatters([]);
+        setOpportunities([]);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to load HART";
       Alert.alert("HART", message);
@@ -91,11 +139,18 @@ export default function App() {
     return () => { cancelled = true; };
   }, [response, request, discovery]);
 
-  const signOut = async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-    setToken(null);
-    setProfile(null);
-    setCases([]);
+  const runAction = async (action: () => Promise<unknown>, successMessage?: string) => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      await action();
+      if (successMessage) Alert.alert("HART", successMessage);
+      await loadWorkspace(token);
+    } catch (error) {
+      Alert.alert("HART", error instanceof Error ? error.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const createCase = async () => {
@@ -103,21 +158,43 @@ export default function App() {
       Alert.alert("Validation", "Enter a title with at least three characters.");
       return;
     }
-    setLoading(true);
-    try {
-      await hartApi.createCase(token, { title: title.trim(), description: description.trim(), category });
+    await runAction(async () => {
+      await hartApi.createCase(token, { title: title.trim(), description: description.trim(), category: "navigation" });
       setTitle("");
       setDescription("");
-      await loadWorkspace(token);
-    } catch (error) {
-      Alert.alert("Unable to create request", error instanceof Error ? error.message : "Request failed");
-    } finally {
-      setLoading(false);
+    }, "Support request submitted.");
+  };
+
+  const createRecoveryPlan = async () => {
+    if (selectedGoals.length === 0) {
+      Alert.alert("Recovery plan", "Select at least one recovery goal.");
+      return;
     }
+    await runAction(() => hartApi.createRecoveryPlan(token!, selectedGoals), "Recovery plan created.");
+  };
+
+  const toggleGoal = (goal: string) => {
+    setSelectedGoals(current => current.includes(goal)
+      ? current.filter(item => item !== goal)
+      : [...current, goal]);
+  };
+
+  const signOut = async () => {
+    await SecureStore.deleteItemAsync(TOKEN_KEY);
+    setToken(null);
+    setProfile(null);
+    setCases([]);
+    setPlans([]);
+    setSocialApplications([]);
+    setLegalMatters([]);
+    setOpportunities([]);
   };
 
   if (!configured) {
-    return <SafeAreaView style={styles.container}><Text style={styles.heading}>HART mobile</Text><Text>Configure EXPO_PUBLIC_OIDC_ISSUER, EXPO_PUBLIC_OIDC_CLIENT_ID and EXPO_PUBLIC_HART_API_URL. Authentication is disabled until configuration is complete.</Text></SafeAreaView>;
+    return <SafeAreaView style={styles.container}>
+      <Text style={styles.heading}>HART mobile</Text>
+      <Text>Configure EXPO_PUBLIC_OIDC_ISSUER, EXPO_PUBLIC_OIDC_CLIENT_ID and EXPO_PUBLIC_HART_API_URL. Authentication is disabled until configuration is complete.</Text>
+    </SafeAreaView>;
   }
 
   if (!token) {
@@ -134,12 +211,14 @@ export default function App() {
       <Text style={styles.heading}>HART</Text>
       <Text style={styles.subtitle}>{roleLabel}</Text>
       {loading ? <ActivityIndicator /> : null}
+
       <View style={styles.card}>
         <Text style={styles.section}>My workspace</Text>
         <Text style={styles.body}>Account: {profile?.subject ?? "Loading"}</Text>
         <Text style={styles.body}>Organization: {profile?.tenant_id ?? "Loading"}</Text>
         <Text style={styles.body}>Roles: {profile?.roles.join(", ") || "No roles assigned"}</Text>
       </View>
+
       <View style={styles.card}>
         <Text style={styles.section}>Support requests</Text>
         {cases.length === 0 ? <Text style={styles.body}>No requests are currently visible.</Text> : cases.map(item =>
@@ -148,14 +227,75 @@ export default function App() {
             <Text style={styles.body}>{item.category} · {item.status}</Text>
           </View>
         )}
-      </View>
-      <View style={styles.card}>
-        <Text style={styles.section}>Create a support request</Text>
         <TextInput style={styles.input} placeholder="Request title" value={title} onChangeText={setTitle} maxLength={180} />
-        <TextInput style={[styles.input, styles.multiline]} placeholder="Describe what support is needed" value={description} onChangeText={setDescription} multiline maxLength={5000} />
-        <Text style={styles.body}>Category: navigation (initial mobile release)</Text>
-        <Button title="Submit request" onPress={createCase} disabled={loading} />
+        <TextInput style={[styles.input, styles.multiline]} placeholder="Describe the non-clinical support needed" value={description} onChangeText={setDescription} multiline maxLength={2000} />
+        <Text style={styles.caption}>Do not enter medical or psychological records in this general support request.</Text>
+        <Button title="Submit support request" onPress={createCase} disabled={loading} />
       </View>
+
+      {isVeteran ? <>
+        <View style={styles.card}>
+          <Text style={styles.section}>Recovery plans</Text>
+          {plans.length === 0 ? <Text style={styles.body}>No recovery plans have been created.</Text> : plans.map(plan =>
+            <View key={plan.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{plan.status.toUpperCase()}</Text>
+              <Text style={styles.body}>{plan.goals.map(goal => recoveryGoalLabels[goal] ?? goal).join(" · ")}</Text>
+              {plan.status === "draft" ? <Button title="Activate plan" onPress={() => runAction(() => hartApi.updateRecoveryPlanStatus(token, plan.id, "active"))} disabled={loading} /> : null}
+              {plan.status === "active" ? <Button title="Pause plan" onPress={() => runAction(() => hartApi.updateRecoveryPlanStatus(token, plan.id, "paused"))} disabled={loading} /> : null}
+              {plan.status === "paused" ? <Button title="Resume plan" onPress={() => runAction(() => hartApi.updateRecoveryPlanStatus(token, plan.id, "active"))} disabled={loading} /> : null}
+            </View>
+          )}
+          <Text style={styles.body}>Choose non-clinical goals for a new plan:</Text>
+          {Object.entries(recoveryGoalLabels).map(([code, label]) =>
+            <Button key={code} title={`${selectedGoals.includes(code) ? "✓ " : "+ "}${label}`} onPress={() => toggleGoal(code)} disabled={loading} />
+          )}
+          <Button title="Create recovery plan" onPress={createRecoveryPlan} disabled={loading || selectedGoals.length === 0} />
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.section}>Social support</Text>
+          {socialApplications.length === 0 ? <Text style={styles.body}>No social support applications.</Text> : socialApplications.map(application =>
+            <View key={application.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{socialServiceLabels[application.service_code] ?? application.service_code}</Text>
+              <Text style={styles.body}>{application.status}</Text>
+              {["submitted", "under_review", "awaiting_information"].includes(application.status)
+                ? <Button title="Withdraw request" onPress={() => runAction(() => hartApi.withdrawSocialApplication(token, application.id))} disabled={loading} />
+                : null}
+            </View>
+          )}
+          <Text style={styles.body}>Create a request:</Text>
+          {Object.entries(socialServiceLabels).map(([code, label]) =>
+            <Button key={code} title={label} onPress={() => runAction(() => hartApi.createSocialApplication(token, code))} disabled={loading} />
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.section}>Legal assistance</Text>
+          {legalMatters.length === 0 ? <Text style={styles.body}>No legal assistance requests.</Text> : legalMatters.map(matter =>
+            <View key={matter.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{matter.matter_code.replaceAll("_", " ")}</Text>
+              <Text style={styles.body}>{matter.status}</Text>
+              {["submitted", "awaiting_information"].includes(matter.status)
+                ? <Button title="Withdraw request" onPress={() => runAction(() => hartApi.updateLegalMatterStatus(token, matter.id, "withdrawn"))} disabled={loading} />
+                : null}
+            </View>
+          )}
+          <Button title="Request benefits appeal assistance" onPress={() => runAction(() => hartApi.createLegalMatter(token, "benefits_appeal"))} disabled={loading} />
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.section}>Employment opportunities</Text>
+          {opportunities.length === 0 ? <Text style={styles.body}>No published opportunities are currently available.</Text> : opportunities.map(item =>
+            <View key={item.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{item.title}</Text>
+              <Text style={styles.body}>{item.description}</Text>
+            </View>
+          )}
+          <Text style={styles.caption}>This release supports discovery only. Applications and candidate matching are not available.</Text>
+        </View>
+      </> : null}
+
+      <Button title="Refresh" onPress={() => loadWorkspace(token)} disabled={loading} />
       <Button title="Sign out" color="#555" onPress={signOut} />
     </ScrollView>
   </SafeAreaView>;
@@ -167,10 +307,11 @@ const styles = StyleSheet.create({
   heading: { fontSize: 30, fontWeight: "700", color: "#14243a", marginBottom: 4 },
   subtitle: { fontSize: 17, color: "#41556e", marginBottom: 12 },
   body: { fontSize: 14, color: "#34465b", marginVertical: 4 },
+  caption: { fontSize: 12, color: "#64748b", marginVertical: 4 },
   card: { backgroundColor: "#fff", borderRadius: 12, padding: 16, gap: 8 },
   section: { fontSize: 18, fontWeight: "600", color: "#172b45" },
   input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, backgroundColor: "#fff" },
   multiline: { minHeight: 90, textAlignVertical: "top" },
-  caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10 },
+  caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10, gap: 4 },
   caseTitle: { fontWeight: "600", color: "#172b45" }
 });
