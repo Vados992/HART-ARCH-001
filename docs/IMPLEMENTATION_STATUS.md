@@ -9,7 +9,7 @@ The following engineering slices have been committed to this branch. The latest 
 - **ABAC:** deny-by-default ABAC checks are invoked by the currently registered protected handlers. Case-list results are checked row by row after database RLS filtering. Clinical and psychological routes are deliberately not exposed.
 - **PostgreSQL RLS:** CI provisions PostgreSQL 16 and a non-superuser runtime role without BYPASSRLS or protected-table ownership. Integration tests cover migration idempotency, cross-tenant row isolation, spoofed-tenant inserts, unassigned coordinator denial, transaction-local context reset on a reused connection, tenant-scoped audit writes, OIDC middleware and tenant-scoped recovery workflow behavior.
 - **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
-- **HART-CASE:** authenticated support request list/create endpoints with tenant isolation and assignment-aware access checks. Full case assignment, escalation, SLA and closure workflows are not complete.
+- **HART-CASE:** authenticated support request list/create, coordinator assignment/reassignment, assigned-staff queue visibility and controlled status transitions. Assignment requires an active same-tenant staff identity with a relationship-specific role; both case and veteran assignment records are updated under RLS. Escalation, SLA, notifications, appeals and full closure operations remain incomplete.
 - **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
 - **HART-SOCIAL:** authenticated self-service application list/create/withdraw workflow using an allowlisted service catalogue, tenant RLS and audit events. Staff review and assignment workflows are not complete.
 - **HART-WORK:** authenticated tenant-scoped read-only employment opportunity directory. Candidate profiles, employer onboarding, applications, consent and matching are not implemented.
@@ -28,6 +28,8 @@ The following engineering slices have been committed to this branch. The latest 
 - PUT /v1/profile
 - GET /v1/cases
 - POST /v1/cases
+- POST /v1/cases/{id}/assign
+- PATCH /v1/cases/{id}/status
 - GET /v1/recovery/plans
 - POST /v1/recovery/plans
 - PATCH /v1/recovery/plans/{id}
