@@ -141,6 +141,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if application.Status!="submitted"||application.ServiceCode!="benefits_navigation"{t.Fatalf("unexpected social application: %+v",application)}
  socialList:=call(http.MethodGet,"/v1/social/applications","fixture-a","")
  if socialList.Code!=http.StatusOK||!strings.Contains(socialList.Body.String(),application.ID){t.Fatalf("social application list failed: %d %s",socialList.Code,socialList.Body.String())}
+ assignedSocial:=call(http.MethodGet,"/v1/social/assigned","fixture-worker","")
+ if assignedSocial.Code!=http.StatusOK||!strings.Contains(assignedSocial.Body.String(),application.ID){t.Fatalf("assigned social worker queue failed: %d %s",assignedSocial.Code,assignedSocial.Body.String())}
+ staffReview:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"fixture-worker",`{"status":"under_review"}`)
+ if staffReview.Code!=http.StatusOK{t.Fatalf("social worker review transition failed: %d %s",staffReview.Code,staffReview.Body.String())}
  withdrawn:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"fixture-a",`{"status":"withdrawn"}`)
  if withdrawn.Code!=http.StatusOK{t.Fatalf("social application withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
  repeatedWithdrawal:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"fixture-a",`{"status":"withdrawn"}`)
