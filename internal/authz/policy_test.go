@@ -55,3 +55,12 @@ func TestVerifiedServiceDirectoryRequiresApprovedRoleAndTenant(t *testing.T) {
  if got:=Evaluate(outsider,"read",r,RequestContext{});got.Allow{t.Fatalf("cross-tenant directory access must be denied: %+v",got)}
  if got:=Evaluate(veteran,"update",r,RequestContext{});got.Allow{t.Fatalf("directory must remain read-only to API users: %+v",got)}
 }
+
+func TestEmploymentOpportunityDirectoryRequiresApprovedRoleAndPurpose(t *testing.T) {
+ r:=Resource{Type:"employment_opportunity",TenantID:"t1",Sensitivity:"standard"}
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ if got:=Evaluate(veteran,"read",r,RequestContext{Purpose:"employment_support"});!got.Allow{t.Fatalf("veteran should read employment opportunities: %+v",got)}
+ if got:=Evaluate(veteran,"read",r,RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("wrong purpose must be denied: %+v",got)}
+ unknown:=Subject{ID:"u1",TenantID:"t1",Roles:[]string{"unknown"}}
+ if got:=Evaluate(unknown,"read",r,RequestContext{Purpose:"employment_support"});got.Allow{t.Fatalf("unapproved role must be denied: %+v",got)}
+}
