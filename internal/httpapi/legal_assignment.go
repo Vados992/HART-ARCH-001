@@ -36,7 +36,7 @@ func(s *Server)assignLegalMatter(w http.ResponseWriter,r *http.Request){
  var active bool
  err=tx.QueryRow(r.Context(),`SELECT EXISTS(
  SELECT 1 FROM authz.identities i
- JOIN authz.user_roles ur ON ur.user_id=i.user_id AND ur.tenant_id=i.tenant_id
+ JOIN authz.user_roles ur ON ur.user_id=i.user_id AND (ur.tenant_id IS NULL OR ur.tenant_id=i.tenant_id)
  JOIN authz.roles role ON role.id=ur.role_id
  WHERE i.user_id=$1::uuid AND i.tenant_id=$2::uuid AND i.active=true AND role.code='legal_advisor'
  )`,in.UserID,p.TenantID).Scan(&active)
