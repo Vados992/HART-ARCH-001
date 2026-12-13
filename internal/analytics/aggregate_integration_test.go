@@ -44,7 +44,7 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
   if err:=ownerTx.Commit(ctx);err!=nil{t.Fatal(err)}
  }
 
- verified:=authz.VerifiedContext{SubjectID:service,TenantID:tenant,ExternalSubject:serviceSubject,Purpose:"administration",RequestID:uuid.NewString()}
+ verified:=authz.VerifiedContext{SubjectID:service,TenantID:tenant,ExternalSubject:serviceSubject,Purpose:"administration",Action:"aggregate_support_cases",RequestID:uuid.NewString()}
  n,err:=AggregateSupportCases(ctx,analyticsPool,verified);if err!=nil{t.Fatal(err)}
  if n!=1{t.Fatalf("expected one distinct-person cohort-qualified metric, got %d",n)}
  readTx,err:=authz.BeginScopedTx(ctx,runtime,verified);if err!=nil{t.Fatal(err)}
