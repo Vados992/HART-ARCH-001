@@ -18,6 +18,8 @@ Create these secrets through the approved secret-management process:
 - hart-db-runtime: key database-url. The account must be NOSUPERUSER, NOBYPASSRLS and must not own protected tables.
 - hart-db-migration: key database-url. This account is used only by the one-shot migration Job and is never injected into the API Deployment.
 - hart-idp-client: keys client-id and client-secret.
+- hart-db-analytics: key database-url. This login must be the separate hart_analytics role, not the API runtime or migration account.
+- hart-analytics-identity: key subject. The subject must map to an active authz identity with the analytics_service role in exactly one tenant.
 - hart-api-tls: TLS certificate and private key for the approved API hostname.
 
 The ConfigMap contains placeholders for the approved IdP issuer, introspection endpoint, audience and browser origin. These are configuration values, not credentials.
@@ -42,7 +44,7 @@ The ConfigMap contains placeholders for the approved IdP issuer, introspection e
 
 ## Security notes
 
-- The API Deployment receives only the runtime database URL. The migration Job receives only the migration database URL.
+- The API Deployment receives only the runtime database URL. The migration Job receives only the migration database URL. The analytics CronJob receives only the analytics database URL and its tenant-specific workload subject.
 - Containers run as non-root, with read-only root filesystem, no privilege escalation, dropped Linux capabilities and RuntimeDefault seccomp.
 - The API Service is ClusterIP; public exposure is through the TLS Ingress only.
 - NetworkPolicy restricts inbound API traffic to the configured ingress-controller namespace/label. Egress is not yet locked down in this baseline; enforce database, IdP and provider egress allowlists through the cluster CNI or cloud network firewall before production.
