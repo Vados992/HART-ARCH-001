@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: hart-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   go-quality:
     runs-on: ubuntu-latest
