@@ -56,6 +56,6 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
  if suppressed!=0{t.Fatalf("four-person cohort should be suppressed, found %d metrics",suppressed)}
  if err:=readTx.Commit(ctx);err!=nil{t.Fatal(err)}
 
- denied:=authz.VerifiedContext{SubjectID:uuid.NewString(),TenantID:tenant,ExternalSubject:"ordinary-user-"+uuid.NewString(),Purpose:"administration",RequestID:uuid.NewString()}
+ denied:=authz.VerifiedContext{SubjectID:uuid.NewString(),TenantID:tenant,ExternalSubject:"ordinary-user-"+uuid.NewString(),Purpose:"administration",Action:"aggregate_support_cases",RequestID:uuid.NewString()}
  if _,err:=AggregateSupportCases(ctx,analyticsPool,denied);err==nil{t.Fatal("unprovisioned identity must not invoke aggregation")}
 }
