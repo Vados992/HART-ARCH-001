@@ -5,11 +5,11 @@
 - Role-specific web interface prototype; role switching is demonstrative and is not an authorization control.
 - Deny-by-default ABAC policy evaluator in `internal/authz/policy.go`.
 - Unit tests for tenant isolation, assignment and purpose constraints, sensitive-data role separation, self-service read-only access and default-deny behavior.
-- `VerifiedContext` validation and `BeginScopedTx` helper in `internal/authz/transaction.go`. It validates UUID subject/tenant identifiers and an allow-listed purpose, then sets user, tenant, purpose, request ID and step-up values transaction-locally with PostgreSQL `set_config(..., true)`.
+- `VerifiedContext` validation and `BeginScopedTx` helper in `internal/authz/transaction.go`. It validates internal UUIDs, external IdP subject and allow-listed purpose, then sets user, tenant, external subject, purpose, request ID and step-up values transaction-locally with PostgreSQL `set_config(..., true)`.
 - Migration `004_request_scoped_abac_rls.sql` adds explicit veteran-to-staff assignments and tightens selected clinical, psychological, recovery, social and legal RLS policies around tenant, purpose and assignment.
 - Migration runner now sorts embedded SQL migrations and records applied versions in `public.hart_schema_migrations`, avoiding repeated application on normal restarts.
-- Added PostgreSQL integration test coverage for fresh migration application, repeated migration invocation, transaction-local context values and context reset after commit on a reused pooled connection.
-- CI provisions PostgreSQL 16 and runs the database integration test alongside Go tests and `go vet`, web build and secret scanning.
+- Added PostgreSQL integration tests for migration idempotency, cross-tenant row isolation, cross-tenant INSERT rejection, unassigned coordinator denial, transaction-local context values and pooled-connection context reset. Tests use a dedicated non-superuser role without `BYPASSRLS`.
+- CI provisions PostgreSQL 16, creates a non-superuser/no-`BYPASSRLS` test role and runs database integration tests alongside Go tests and `go vet`, web build and secret scanning.
 - Integration contracts, production readiness gates, mobile security contract, AI boundary and backup script.
 
 ## Important integration boundary
@@ -18,10 +18,10 @@ The ABAC evaluator and scoped-transaction helper are implemented as reusable bui
 Migration 004 has been authored but has not been applied to a live PostgreSQL instance in this workflow. RLS behavior, SQL privileges, SECURITY DEFINER ownership/search_path, and policy recursion must be validated with a real PostgreSQL integration test suite before relying on these policies.
 
 ## Still incomplete
-- Authentication middleware must produce an immutable verified principal from the configured token introspection/identity provider; current API middleware does not yet bind identity-provider claims to tenant/user UUIDs or create scoped transactions.
-- ABAC evaluation must be invoked for every protected API operation, with resource attributes loaded under a safe tenant scope.
-- Every protected DB operation must use the scoped transaction; no unscoped pool query may bypass RLS.
-- PostgreSQL integration coverage is currently limited to migration idempotency and transaction-local setting reset. Cross-tenant access, unassigned staff, purpose mismatch, step-up absence, role separation, INSERT/UPDATE WITH CHECK behavior and privilege escalation still need database-level tests.
+- Expand route coverage as additional module endpoints are implemented; each new protected route must register through the verified middleware and use the transaction from request context.
+- Add complete ABAC policy coverage for all module resource types and actions, including clinical/psychological RLS integration scenarios and step-up claims.
+- Extend scoped transaction enforcement to every future module repository and verify no unscoped pool query can access protected data.
+- Extend PostgreSQL integration coverage to clinical/psychological purpose mismatch, step-up absence, specialist role separation, INSERT/UPDATE WITH CHECK and privilege escalation.
 - Complete business workflows and CRUD/API coverage for all 12 modules.
 - Native mobile application is not implemented.
 - Analytics ingestion, aggregation pipeline and dashboards are not implemented.
