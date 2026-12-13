@@ -19,7 +19,7 @@ WHERE r.organization_id=o.id AND r.organization_name_snapshot='';
 CREATE OR REPLACE FUNCTION partners.populate_referral_snapshot() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,partners
-AS $
+AS $body$
 BEGIN
  SELECT o.name INTO NEW.organization_name_snapshot
  FROM partners.organizations o
@@ -31,7 +31,7 @@ BEGIN
   RAISE EXCEPTION 'verified partner or service type not found' USING ERRCODE='23514';
  END IF;
  RETURN NEW;
-END $;
+END $body$;
 DROP TRIGGER IF EXISTS partner_referral_snapshot_before_insert ON partners.referrals;
 CREATE TRIGGER partner_referral_snapshot_before_insert
 BEFORE INSERT ON partners.referrals
@@ -40,13 +40,13 @@ FOR EACH ROW EXECUTE FUNCTION partners.populate_referral_snapshot();
 CREATE OR REPLACE FUNCTION partners.enforce_referral_withdrawal() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,partners
-AS $
+AS $body$
 BEGIN
  IF OLD.status<>'submitted' OR NEW.status<>'withdrawn' THEN
   RAISE EXCEPTION 'only submitted referrals may be withdrawn' USING ERRCODE='23514';
  END IF;
  RETURN NEW;
-END $;
+END $body$;
 DROP TRIGGER IF EXISTS partner_referral_status_transition ON partners.referrals;
 CREATE TRIGGER partner_referral_status_transition
 BEFORE UPDATE OF status ON partners.referrals
