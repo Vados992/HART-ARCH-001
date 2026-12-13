@@ -60,8 +60,9 @@ func(s *Server) protect(purpose string,next http.Handler) http.Handler { return 
  if !strings.HasPrefix(h,"Bearer ")||len(h)<=7 { writeError(w,401,"bearer_token_required"); return }
  token:=strings.TrimSpace(strings.TrimPrefix(h,"Bearer "))
  p,err:=s.verifier.Verify(r.Context(),token)
- if errors.Is(err,auth.ErrUnavailable){writeError(w,503,"identity_provider_not_configured");return}
- if err!=nil { writeError(w,401,"invalid_access_token");return }
+ if errors.Is(err,auth.ErrUnavailable){writeError(w,503,"identity_provider_unavailable_or_not_configured");return}
+ if errors.Is(err,auth.ErrUnauthorized){writeError(w,401,"invalid_access_token");return}
+ if err!=nil { writeError(w,503,"identity_provider_unavailable");return }
 
  // Resolve the IdP subject through a pre-provisioned internal identity mapping.
  // The client cannot choose user_id, tenant_id, purpose, roles or step-up state.
