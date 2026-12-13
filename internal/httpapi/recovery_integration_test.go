@@ -134,6 +134,12 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if workerQueue.Code!=http.StatusOK||!strings.Contains(workerQueue.Body.String(),caseRecord.ID){t.Fatalf("assigned worker cannot see case: %d %s",workerQueue.Code,workerQueue.Body.String())}
  caseWaiting:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-worker",`{"status":"waiting"}`)
  if caseWaiting.Code!=http.StatusOK{t.Fatalf("assigned worker status update failed: %d %s",caseWaiting.Code,caseWaiting.Body.String())}
+ ownerCannotResolve:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-a",`{"status":"resolved"}`)
+ if ownerCannotResolve.Code!=http.StatusConflict{t.Fatalf("veteran must not resolve own case: %d %s",ownerCannotResolve.Code,ownerCannotResolve.Body.String())}
+ coordinatorResolve:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-coord",`{"status":"resolved"}`)
+ if coordinatorResolve.Code!=http.StatusOK{t.Fatalf("coordinator case resolution failed: %d %s",coordinatorResolve.Code,coordinatorResolve.Body.String())}
+ ownerClose:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-a",`{"status":"closed"}`)
+ if ownerClose.Code!=http.StatusOK{t.Fatalf("veteran case closure failed: %d %s",ownerClose.Code,ownerClose.Body.String())}
  outsiderCase:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","fixture-b",`{"status":"closed"}`)
  if outsiderCase.Code!=http.StatusNotFound{t.Fatalf("unrelated tenant must not see case: %d %s",outsiderCase.Code,outsiderCase.Body.String())}
 
