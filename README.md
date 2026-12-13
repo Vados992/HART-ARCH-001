@@ -34,6 +34,7 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - PATCH /v1/social/applications/{id}
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
+- GET /v1/employment/opportunities
 - GET /v1/connectors/status
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation (admin/auditor only)
