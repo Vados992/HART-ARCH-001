@@ -60,5 +60,8 @@ WITH CHECK (
             WHERE v.id=veteran_id AND v.user_id=authz.current_user_id())
 );
 GRANT USAGE ON SCHEMA partners TO hart_runtime;
-GRANT SELECT,INSERT,UPDATE ON TABLE partners.referrals TO hart_runtime;
+REVOKE INSERT,UPDATE ON TABLE partners.referrals FROM hart_runtime;
+GRANT SELECT ON TABLE partners.referrals TO hart_runtime;
+GRANT INSERT(veteran_id,tenant_id,organization_id,organization_name_snapshot,service_type,status,consent_version,consented_at) ON TABLE partners.referrals TO hart_runtime;
+GRANT UPDATE(status,updated_at) ON TABLE partners.referrals TO hart_runtime;
 COMMIT;
