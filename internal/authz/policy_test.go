@@ -126,3 +126,17 @@ func TestEmploymentApplicationsAreVeteranOwnedAndPurposeBound(t *testing.T) {
  admin:=Subject{ID:"admin",TenantID:"t1",Roles:[]string{"admin"}}
  if got:=Evaluate(admin,"read",Resource{Type:"employment_application",TenantID:"t1",Sensitivity:"standard"},RequestContext{Purpose:"employment_support"});got.Allow{t.Fatalf("admin must not receive blanket employment application access: %+v",got)}
 }
+
+func TestRecoveryPlansRequireOwnerOrAssignedCoordinatorPurpose(t *testing.T) {
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ own:=Resource{Type:"recovery_plan",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"}
+ if got:=Evaluate(veteran,"read",own,RequestContext{Purpose:"self_access"});!got.Allow{t.Fatalf("veteran should read own recovery plan: %+v",got)}
+ if got:=Evaluate(veteran,"update",own,RequestContext{Purpose:"case_management"});got.Allow{t.Fatalf("veteran self-service must use self_access: %+v",got)}
+ coordinator:=Subject{ID:"c1",TenantID:"t1",Roles:[]string{"coordinator"}}
+ assigned:=Resource{Type:"recovery_plan",TenantID:"t1",AssignedUserID:"c1",Sensitivity:"standard"}
+ if got:=Evaluate(coordinator,"read",assigned,RequestContext{Purpose:"case_management"});!got.Allow{t.Fatalf("assigned coordinator should read recovery queue: %+v",got)}
+ if got:=Evaluate(coordinator,"update",assigned,RequestContext{Purpose:"case_management"});!got.Allow{t.Fatalf("assigned coordinator should review recovery plan: %+v",got)}
+ if got:=Evaluate(coordinator,"read",assigned,RequestContext{Purpose:"self_access"});got.Allow{t.Fatalf("coordinator must not access through self_access: %+v",got)}
+ admin:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
+ if got:=Evaluate(admin,"read",Resource{Type:"recovery_plan",TenantID:"t1",Sensitivity:"standard"},RequestContext{Purpose:"case_management"});got.Allow{t.Fatalf("admin must not receive blanket recovery plan access: %+v",got)}
+}
