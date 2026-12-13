@@ -50,6 +50,8 @@ func (v VerifiedContext) Validate() error {
 // Callers must use the returned tx for every protected query and must commit/rollback it.
 func BeginScopedTx(ctx context.Context, pool *pgxpool.Pool, v VerifiedContext) (pgx.Tx, error) {
 	if pool==nil || v.Validate()!=nil { return nil, ErrInvalidVerifiedContext }
+	action:=v.Action
+	if action=="" { action="request" }
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil { return nil, err }
 	_, err = tx.Exec(ctx, `SELECT
