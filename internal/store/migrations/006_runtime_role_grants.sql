@@ -12,7 +12,7 @@ BEGIN
  END IF;
 END $$;
 
-GRANT CONNECT ON DATABASE CURRENT_DATABASE() TO hart_runtime;
+-- CONNECT on the database is provisioned by the database operator outside this migration.
 GRANT USAGE ON SCHEMA public,authz TO hart_runtime;
 
 GRANT INSERT ON TABLE public.hart_users TO hart_runtime;
