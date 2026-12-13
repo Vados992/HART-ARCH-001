@@ -22,7 +22,7 @@ Migration 004 has been authored but has not been applied to a live PostgreSQL in
 - Add complete ABAC policy coverage for all module resource types and actions, including clinical/psychological RLS integration scenarios and step-up claims.
 - Extend scoped transaction enforcement to every future module repository and verify no unscoped pool query can access protected data.
 - Extend PostgreSQL integration coverage to clinical/psychological purpose mismatch, step-up absence, specialist role separation, INSERT/UPDATE WITH CHECK and privilege escalation.
-- Complete business workflows and CRUD/API coverage for all 12 modules.
+- Complete business workflows and CRUD/API coverage for the remaining modules. HART-ID, a first HART-PROFILE slice and a first HART-CASE slice are present; the 12-module platform is not complete.
 - Native mobile client currently covers authentication, identity workspace and basic support-case flow only. Offline sync, push, biometrics/step-up, full coordinator/admin journeys, localization, accessibility, app signing and device security testing remain outstanding.
 - Analytics ingestion, aggregation pipeline and dashboards are not implemented.
 - AI service is not deployed; only safe-use boundaries are documented.
