@@ -50,6 +50,7 @@ The following engineering slices are present in this branch. Their current commi
 - GET /v1/legal/matters
 - POST /v1/legal/matters
 - GET /v1/legal/assigned
+- GET /v1/legal/assignment-queue
 - POST /v1/legal/matters/{id}/assign
 - PATCH /v1/legal/matters/{id}
 - GET /v1/connectors/status
