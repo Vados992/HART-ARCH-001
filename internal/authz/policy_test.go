@@ -1,0 +1,44 @@
+package authz
+
+import "testing"
+
+func TestEvaluateTenantIsolation(t *testing.T) {
+	s:=Subject{ID:"u1",TenantID:"t1",Roles:[]string{"coordinator"}}
+	r:=Resource{Type:"case",TenantID:"t2",AssignedUserID:"u1",Sensitivity:"standard"}
+	if got:=Evaluate(s,"read",r,RequestContext{}); got.Allow || got.Reason!="tenant_boundary_violation" { t.Fatalf("unexpected decision: %+v",got) }
+}
+
+func TestClinicalRequiresPurposeAssignmentAndStepUp(t *testing.T) {
+	s:=Subject{ID:"clin1",TenantID:"t1",Roles:[]string{"clinician"}}
+	r:=Resource{Type:"clinical_record",TenantID:"t1",AssignedUserID:"clin1",Sensitivity:"clinical"}
+	c:=RequestContext{Purpose:"care_delivery",TreatmentRelationship:true,StepUpAuthenticated:true}
+	if got:=Evaluate(s,"read",r,c); !got.Allow { t.Fatalf("expected assigned clinician access: %+v",got) }
+	c.Purpose="general_browsing"
+	if got:=Evaluate(s,"read",r,c); got.Allow { t.Fatalf("unexpected access: %+v",got) }
+	c.Purpose="care_delivery"; c.TreatmentRelationship=false
+	if got:=Evaluate(s,"read",r,c); got.Allow { t.Fatalf("unexpected access without treatment relationship: %+v",got) }
+	c.TreatmentRelationship=true; c.StepUpAuthenticated=false
+	if got:=Evaluate(s,"read",r,c); got.Allow { t.Fatalf("unexpected access without step-up: %+v",got) }
+}
+
+func TestPsychologicalDataSeparatedFromClinicalRole(t *testing.T) {
+	s:=Subject{ID:"clin1",TenantID:"t1",Roles:[]string{"clinician"}}
+	r:=Resource{Type:"psychological_record",TenantID:"t1",AssignedUserID:"clin1",Sensitivity:"psychological"}
+	c:=RequestContext{Purpose:"psychological_support",StepUpAuthenticated:true}
+	if got:=Evaluate(s,"read",r,c); got.Allow { t.Fatalf("clinician must not inherit psychologist access: %+v",got) }
+}
+
+func TestVeteranSelfAccessIsReadOnlyForSensitiveRecords(t *testing.T) {
+	s:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+	r:=Resource{Type:"clinical_record",TenantID:"t1",OwnerID:"v1",Sensitivity:"clinical"}
+	if got:=Evaluate(s,"read",r,RequestContext{Purpose:"self_access"}); !got.Allow { t.Fatalf("expected self read: %+v",got) }
+	if got:=Evaluate(s,"update",r,RequestContext{Purpose:"self_access"}); got.Allow { t.Fatalf("veteran must not modify clinical record: %+v",got) }
+}
+
+func TestDefaultDenyAndAdminCannotReadSensitiveData(t *testing.T) {
+	s:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
+	r:=Resource{Type:"clinical_record",TenantID:"t1",Sensitivity:"clinical"}
+	if got:=Evaluate(s,"read",r,RequestContext{Purpose:"care_delivery"}); got.Allow { t.Fatalf("admin must not get blanket clinical access: %+v",got) }
+	r=Resource{Type:"case",TenantID:"t1",Sensitivity:"standard"}
+	if got:=Evaluate(s,"delete",r,RequestContext{}); got.Allow { t.Fatalf("unlisted action must be denied: %+v",got) }
+}
