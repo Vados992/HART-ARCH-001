@@ -2,7 +2,7 @@
 
 ## Implemented slices — CI status pending for current HEAD
 
-The following engineering slices have been committed to this branch. The latest branch CI must be checked after the newest legal workflow commits; do not infer passing status from earlier runs.
+The following engineering slices are present in this branch. Their current commit has not yet completed CI; the earlier CI run exposed a Go compile error in the legal workflow, which has since been corrected, and the secret-scan job reported two findings whose file locations are being surfaced by the updated redacted report. Do not treat any item below as CI-verified until the current run is green.
 
 - **Identity middleware:** protected HTTP routes validate opaque OAuth 2.0 access tokens through RFC 7662 introspection, reject inactive/expired tokens, optionally validate issuer/audience, and resolve the IdP subject through a trusted, pre-provisioned authz.identities mapping. Tenant, internal user ID, roles, purpose and step-up are never accepted from client request data.
 - **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, server-derived operation action, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
