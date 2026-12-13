@@ -12,6 +12,7 @@ The following engineering slices have been committed to this branch. The current
 - **HART-CASE:** authenticated support request list/create endpoints with tenant isolation and assignment-aware access checks. Full case assignment, escalation, SLA and closure workflows are not complete.
 - **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
 - **HART-SOCIAL:** authenticated self-service application list/create/withdraw workflow using an allowlisted service catalogue, tenant RLS and audit events. Staff review and assignment workflows are not complete.
+- **HART-WORK:** authenticated tenant-scoped read-only employment opportunity directory. Candidate profiles, employer onboarding, applications, consent and matching are not implemented.
 - **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed unless at least five distinct veterans contribute to a group. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
 - **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
 - **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
@@ -30,6 +31,7 @@ The following engineering slices have been committed to this branch. The current
 - PATCH /v1/recovery/plans/{id}
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
+- GET /v1/employment/opportunities
 - GET /v1/connectors/status
 
 Every route above is registered through the verified middleware and uses the scoped request transaction for protected database operations. /healthz and /readyz are operational health endpoints.
@@ -40,7 +42,7 @@ Every route above is registered through the verified middleware and uses the sco
 - **HART-MED and HART-PSY:** no clinical or psychological API workflows are exposed. The RLS foundation exists, but encryption/key management, treatment relationship verification, clinician governance, step-up claims, audit review and complete database-level denial tests remain prerequisites.
 - **HART-SOCIAL:** veteran self-service application intake/list/withdrawal is implemented. Staff assignment, review, evidence/document handling, notifications, approval/rejection and closure workflows remain incomplete.
 - **HART-LEGAL:** underlying table and RLS foundation exist, but legal intake, assignment, evidence/document handling, workflow states, notifications and closure workflows are not implemented.
-- **HART-WORK:** opportunity schema exists; employer onboarding, candidate matching, consent, applications and outcome workflows are not implemented.
+- **HART-WORK:** opportunity discovery is implemented as a read-only directory. Employer onboarding, candidate profiles, applications, consent, matching and outcome workflows remain outstanding.
 - **HART-PARTNERS:** verified directory read is available; partner onboarding, credential verification, agreements, referrals, status lifecycle and external partner portal are not complete.
 - **HART-CASE:** assignment lifecycle, coordinator queues, escalation, SLA timers, notifications, reassignment, closure and appeal workflows remain outstanding.
 - **HART-RECOVERY:** initial self-service lifecycle exists; coordinator collaboration, milestones, referrals, outcome evidence and cross-module orchestration remain outstanding.
