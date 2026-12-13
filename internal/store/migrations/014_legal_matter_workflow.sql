@@ -5,6 +5,8 @@ ALTER TABLE legal.matters
 -- Normalize the legacy default before applying the new finite-state constraint.
 UPDATE legal.matters SET status='submitted' WHERE status='open';
 ALTER TABLE legal.matters ALTER COLUMN status SET DEFAULT 'submitted';
+UPDATE legal.matters SET status='submitted' WHERE status='open';
+ALTER TABLE legal.matters ALTER COLUMN status SET DEFAULT 'submitted';
 ALTER TABLE legal.matters DROP CONSTRAINT IF EXISTS legal_matters_status_check;
 ALTER TABLE legal.matters ADD CONSTRAINT legal_matters_status_check
  CHECK(status IN ('submitted','under_review','awaiting_information','resolved','closed','withdrawn'));
