@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hart-api-config
+data:
+  APP_ENV: "production"
+  PORT: "8080"
+  CORS_ORIGIN: "https://REPLACE_WITH_APPROVED_WEB_ORIGIN"
+  OAUTH2_INTROSPECTION_URL: "https://REPLACE_WITH_APPROVED_IDP/introspect"
+  OAUTH2_EXPECTED_ISSUER: "https://REPLACE_WITH_APPROVED_IDP"
+  OAUTH2_EXPECTED_AUDIENCE: "hart-api"
