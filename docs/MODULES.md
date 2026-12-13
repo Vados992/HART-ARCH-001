@@ -7,7 +7,7 @@
 | HART-MED | Medical | Encrypted clinical records; clinician-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
 | HART-RECOVERY | Recovery | Individual recovery plans, goals, stages and referrals | Initial self-service plan lifecycle and controlled non-clinical goals |
 | HART-PSY | Psychological | Separate confidential records; psychologist-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
-| HART-SOCIAL | Social | Benefits navigation and service applications | Schema/RLS foundation; application workflow not implemented |
+| HART-SOCIAL | Social | Benefits navigation and service applications | Self-service application list/create/withdraw with allowlisted services; staff review workflow incomplete |
 | HART-LEGAL | Legal | Legal matters, assignments and case notes | Schema/RLS foundation; legal workflow not implemented |
 | HART-WORK | Employment | Skills, training and employment opportunities | Opportunity schema only; candidate and employer workflows not implemented |
 | HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Basic tenant-scoped request list/create; full coordinator lifecycle incomplete |
@@ -17,4 +17,4 @@
 
 Roles: veteran, coordinator, clinician, psychologist, social_worker, legal_advisor, employer_partner, admin, auditor and analytics_service. Role membership alone is insufficient: tenant, assignment, subject ownership, purpose and resource classification must also be checked. RLS is a second enforcement layer, not a replacement for API authorization. Database connections must set app.user_id, app.tenant_id, app.subject, app.purpose and related request attributes transaction-locally after token validation.
 
-Clinical and psychological data remain inaccessible through the current HTTP API. The service directory is read-only and tenant-scoped. The analytics service emits aggregate counts only and suppresses groups smaller than five; this is a minimum safeguard, not a formal differential-privacy guarantee.
+Clinical and psychological data remain inaccessible through the current HTTP API. The service directory is read-only and tenant-scoped. The analytics service emits aggregate counts only and suppresses groups with fewer than five distinct veterans; this is a minimum safeguard, not a formal differential-privacy guarantee.
