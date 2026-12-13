@@ -44,7 +44,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
 
 func(s *Server) cors(next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
  o:=r.Header.Get("Origin")
- if o!=""&&o==s.corsOrigin { w.Header().Set("Access-Control-Allow-Origin",o); w.Header().Set("Vary","Origin"); w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID"); w.Header().Set("Access-Control-Allow-Methods","GET, POST, OPTIONS") }
+ if o!=""&&o==s.corsOrigin { w.Header().Set("Access-Control-Allow-Origin",o); w.Header().Set("Vary","Origin"); w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID"); w.Header().Set("Access-Control-Allow-Methods","GET, POST, PUT, OPTIONS") }
  if r.Method=="OPTIONS" { w.WriteHeader(204); return }; next.ServeHTTP(w,r)
 }) }
 
