@@ -53,7 +53,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
  defer provider.Close()
- verifier:=auth.NewIntrospector(config.Config{IntrospectionURL:provider.URL,OAuthClientID:"test",OAuthClientSecret:"secret"},provider.Client())
+ verifier:=auth.NewIntrospector(config.Config{IntrospectionURL:provider.URL,OAuthClientID:"test",OAuthClientSecret:strings.Repeat("test-",8)},provider.Client())
  handler:=New(runtime,verifier,connectors.Registry{},slog.New(slog.NewTextHandler(io.Discard,nil)),"")
  call:=func(method,path,token,body string)*httptest.ResponseRecorder{
   req:=httptest.NewRequest(method,path,strings.NewReader(body));req.Header.Set("Authorization","Bearer "+token)
@@ -71,7 +71,10 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  if unassigned.Code!=http.StatusOK||strings.Contains(unassigned.Body.String(),matter.ID){t.Fatalf("unassigned advisor saw legal matter: %d %s",unassigned.Code,unassigned.Body.String())}
 
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance')`,veteran.profile,advisor.user,tenant);err!=nil{t.Fatal(err)}
- if _,err:=migrator.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisor.user);err!=nil{t.Fatal(err)}
+ assignTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:veteran.user,TenantID:tenant,ExternalSubject:veteran.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=assignTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisor.user);err!=nil{_ = assignTx.Rollback(ctx);t.Fatal(err)}
+ if err:=assignTx.Commit(ctx);err!=nil{t.Fatal(err)}
  assigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if assigned.Code!=http.StatusOK||!strings.Contains(assigned.Body.String(),matter.ID){t.Fatalf("assigned advisor cannot see matter: %d %s",assigned.Code,assigned.Body.String())}
  advanced:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law-b",`{"status":"under_review"}`)
