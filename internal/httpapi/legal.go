@@ -87,18 +87,17 @@ func(s *Server)updateLegalMatterStatus(w http.ResponseWriter,r *http.Request){
  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
  if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
  in.Status=strings.TrimSpace(in.Status)
- var veteranOwner string
- var assignedTo *string
- err:=tx.QueryRow(r.Context(),`SELECT v.user_id::text,m.assigned_to::text
+ var veteranOwner,assignedTo string
+ err:=tx.QueryRow(r.Context(),`SELECT v.user_id::text,COALESCE(m.assigned_to::text,'')
  FROM legal.matters m JOIN veteran.profiles v ON v.id=m.veteran_id
  WHERE m.id=$1::uuid AND m.tenant_id=$2::uuid FOR UPDATE OF m`,id,p.TenantID).Scan(&veteranOwner,&assignedTo)
  if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"legal_matter_not_found");return}
  if err!=nil{writeError(w,500,"legal_matter_query_failed");return}
  owner:=veteranOwner==p.UserID
- assigned:=assignedTo!=nil&&*assignedTo==p.UserID
+ assigned:=assignedTo!=""&&assignedTo==p.UserID
  if owner {
   if !s.authorize(p,"update",authz.Resource{Type:"legal_matter",ID:id,TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"abac_denied");return}
-  if in.Status!="withdrawn"||!validVeteranLegalTransition(in.Status){writeError(w,409,"legal_matter_transition_not_allowed");return}
+  if in.Status!="withdrawn"{writeError(w,409,"legal_matter_transition_not_allowed");return}
  } else if assigned {
   if !s.authorize(p,"update",authz.Resource{Type:"legal_matter",ID:id,TenantID:p.TenantID,AssignedUserID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"abac_denied");return}
   if !hasRole(p.Roles,"legal_advisor"){writeError(w,403,"legal_advisor_role_required");return}
