@@ -17,6 +17,7 @@ GRANT USAGE ON SCHEMA public,authz TO hart_runtime;
 
 GRANT INSERT ON TABLE public.hart_users TO hart_runtime;
 GRANT SELECT,INSERT ON TABLE public.support_cases TO hart_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE veteran.profiles TO hart_runtime;
 GRANT INSERT ON TABLE public.audit_events TO hart_runtime;
 GRANT SELECT ON TABLE authz.identities,authz.user_roles,authz.roles,authz.case_assignments TO hart_runtime;
 GRANT USAGE,SELECT ON SEQUENCE public.audit_events_id_seq TO hart_runtime;
