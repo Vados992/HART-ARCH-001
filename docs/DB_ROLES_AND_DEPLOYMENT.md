@@ -34,3 +34,11 @@ Do not store migration credentials in the API deployment. Rotate runtime and mig
 ## Scope of current grants
 
 Migration 006 grants the runtime role access to the identity mapping and role catalogue, the current support-case API tables, the append-only audit insert path, required RLS helper functions and the audit sequence. It does not grant blanket DML access to every domain schema. Add grants only alongside a reviewed module implementation and its RLS policies.
+
+## Analytics workload identity
+
+- The API uses hart_runtime and has SELECT-only access to analytics.tenant_aggregate_metrics.
+- The scheduled aggregation process uses a separate hart_analytics database login. It can read tenant-scoped support cases under the analytics_service RLS policy, refresh only aggregate metrics and append its own audit event. It is not a table owner, superuser or BYPASSRLS role.
+- Provision a separate active authz identity for the analytics workload subject in each tenant and assign the analytics_service application role. The analytics command handles one tenant identity per invocation.
+- Inject the hart_analytics database URL and HART_ANALYTICS_SUBJECT only into the analytics CronJob. Never expose these values to the API Deployment.
+- Migration 017 expects hart_analytics to be provisioned before migrations run. Local Compose provisions it through the init script; CI creates an ephemeral non-superuser role; production provisioning must create it through the managed database control plane.
