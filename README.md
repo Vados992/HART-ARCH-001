@@ -12,7 +12,7 @@ Runnable Go API foundation, PostgreSQL schema/migrations, OAuth 2.0 RFC 7662 tok
 cp .env.example .env
 docker compose up --build
 ```
-For native Go development, run `go mod tidy` once, then `go test ./...` and `go run ./cmd/hart-api`.
+For native Go development, run `go mod tidy` once, then `go test ./...` and `go run ./cmd/hart-api`. The API applies migrations automatically only in development. Production migrations run as a separate deployment step with `MIGRATIONS_DATABASE_URL` using `go run ./cmd/hart-migrate`.
 
 Check `GET http://localhost:8080/healthz` and `GET /readyz`.
 
@@ -22,6 +22,8 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - GET /healthz
 - GET /readyz
 - GET /v1/me
+- GET /v1/profile
+- PUT /v1/profile
 - GET /v1/cases
 - POST /v1/cases
 - GET /v1/connectors/status (admin/auditor only)
