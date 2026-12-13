@@ -1,12 +1,17 @@
 BEGIN;
 ALTER TABLE legal.matters
- ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
+ ADD COLUMN IF NOT EXISTS matter_code text NOT NULL DEFAULT 'other';
+-- Normalize the legacy default before applying the new finite-state constraint.
+UPDATE legal.matters SET status='submitted' WHERE status='open';
+ALTER TABLE legal.matters ALTER COLUMN status SET DEFAULT 'submitted';
 ALTER TABLE legal.matters DROP CONSTRAINT IF EXISTS legal_matters_status_check;
 ALTER TABLE legal.matters ADD CONSTRAINT legal_matters_status_check
  CHECK(status IN ('submitted','under_review','awaiting_information','resolved','closed','withdrawn'));
 ALTER TABLE legal.matters DROP CONSTRAINT IF EXISTS legal_matters_summary_length_check;
-ALTER TABLE legal.matters ADD CONSTRAINT legal_matters_summary_length_check
- CHECK(char_length(summary) BETWEEN 10 AND 2000);
+ALTER TABLE legal.matters DROP CONSTRAINT IF EXISTS legal_matters_matter_code_check;
+ALTER TABLE legal.matters ADD CONSTRAINT legal_matters_matter_code_check
+ CHECK(matter_code IN ('benefits_appeal','housing_dispute','employment_rights','compensation_claim','document_assistance','family_law_referral','other'));
 CREATE INDEX IF NOT EXISTS legal_matters_veteran_created_idx
  ON legal.matters(veteran_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS legal_matters_assignee_status_idx
