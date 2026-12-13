@@ -40,7 +40,7 @@ func AggregateSupportCases(ctx context.Context,pool *pgxpool.Pool,verified authz
  err=rows.Err();rows.Close();if err!=nil{return 0,err}
  for _,m:=range metrics{
   _,err=tx.Exec(ctx,`INSERT INTO analytics.tenant_aggregate_metrics(tenant_id,metric_date,metric_code,dimension,metric_value,cohort_size)
-  VALUES(authz.current_tenant_id(),$1::date,'support_case_count',jsonb_build_object('category',$2,'status',$3),$4::bigint,$4::integer)
+  VALUES(authz.current_tenant_id(),$1::date,'support_case_count',jsonb_build_object('category',$2::text,'status',$3::text),$4::bigint,$4::integer)
   ON CONFLICT(tenant_id,metric_date,metric_code,dimension)
   DO UPDATE SET metric_value=EXCLUDED.metric_value,cohort_size=EXCLUDED.cohort_size,refreshed_at=now()`,day,m.category,m.status,m.count)
   if err!=nil{return 0,fmt.Errorf("write aggregate metric: %w",err)}
