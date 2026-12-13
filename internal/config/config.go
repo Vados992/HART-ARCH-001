@@ -22,7 +22,6 @@ func Load()(Config,error){
   ExpectedAudience:strings.TrimSpace(os.Getenv("OAUTH2_EXPECTED_AUDIENCE")),
  }
  if c.DatabaseURL==""{return Config{},fmt.Errorf("DATABASE_URL is required")}
- if c.Environment=="production"&&c.MigrationDatabaseURL==""{return Config{},fmt.Errorf("MIGRATIONS_DATABASE_URL is required in production")}
  if c.IntrospectionURL!=""&&(c.OAuthClientID==""||c.OAuthClientSecret==""){return Config{},fmt.Errorf("introspection URL requires client ID and secret")}
  return c,nil
 }
