@@ -46,3 +46,26 @@ func TestGatewayFailsClosedAndRejectsUnsafeTargets(t *testing.T){
  }
  if _,err:=g.Do(context.Background(),http.MethodGet,"/v1/test","req","",[]byte(strings.Repeat("x",(1<<20)+1)));err==nil{t.Fatal("oversized request body was accepted")}
 }
+
+func TestGatewayDoesNotFollowRedirects(t *testing.T) {
+ var attackerCalls atomic.Int32
+ attacker:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){attackerCalls.Add(1)}))
+ defer attacker.Close()
+ var tokenCalls atomic.Int32
+ provider:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path=="/token"{
+   tokenCalls.Add(1)
+   _=json.NewEncoder(w).Encode(map[string]any{"access_token":"opaque-provider-token","token_type":"Bearer","expires_in":300})
+   return
+  }
+  w.Header().Set("Location",attacker.URL+"/collect")
+  w.WriteHeader(http.StatusFound)
+ }))
+ defer provider.Close()
+ g,err:=NewGateway(ProviderConfig{Name:"redirect-test",BaseURL:provider.URL,TokenURL:provider.URL+"/token",ClientID:"client",ClientSecret:"secret",Enabled:true,Approved:true,HTTPClient:provider.Client()})
+ if err!=nil{t.Fatal(err)}
+ res,err:=g.Do(context.Background(),http.MethodGet,"/resource","req-redirect","",nil)
+ if err==nil||res.StatusCode!=http.StatusFound{t.Fatalf("expected un-followed redirect, status=%d err=%v",res.StatusCode,err)}
+ if attackerCalls.Load()!=0{t.Fatal("gateway followed provider redirect")}
+ if tokenCalls.Load()!=1{t.Fatalf("expected one token request, got %d",tokenCalls.Load())}
+}
