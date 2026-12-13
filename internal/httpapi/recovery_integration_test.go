@@ -194,6 +194,8 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if unverifiedReferral.Code!=http.StatusNotFound{t.Fatalf("unverified partner must not receive referrals: %d %s",unverifiedReferral.Code,unverifiedReferral.Body.String())}
  directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","fixture-a","")
  if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
+ medicalReferral:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"medical","consent_version":"1.0","accepted":true}`)
+ if medicalReferral.Code!=http.StatusBadRequest{t.Fatalf("clinical partner referral category must be blocked: %d %s",medicalReferral.Code,medicalReferral.Body.String())}
  noConsent:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
  if noConsent.Code!=http.StatusBadRequest{t.Fatalf("referral without affirmative consent should fail: %d %s",noConsent.Code,noConsent.Body.String())}
  referralCreated:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
