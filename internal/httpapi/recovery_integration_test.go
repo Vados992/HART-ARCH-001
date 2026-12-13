@@ -60,12 +60,12 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   token:=r.Form.Get("token")
   subject:=""
-  switch token{case "fixture-a":subject=a.subject;case "fixture-b":subject=b.subject;case "fixture-law":subject=advisorSubject;case "fixture-coord":subject=coordinatorSubject;case "fixture-worker":subject=workerSubject}
+  switch token{case "fixture-a":subject=a.subject;case "fixture-b":subject=b.subject;case "fixture-law":subject=advisorSubject;case "fixture-coord":subject=coordinatorSubject;case "fixture-worker":subject=workerSubject;case "fixture-partner-verifier":subject=verifierSubject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
  defer provider.Close()
- verifier:=auth.NewIntrospector(config.Config{IntrospectionURL:provider.URL,OAuthClientID:"test",OAuthClientSecret:"secret"},provider.Client())
+ verifier:=auth.NewIntrospector(config.Config{IntrospectionURL:provider.URL,OAuthClientID:"test",OAuthClientSecret:strings.Repeat("test-",8)},provider.Client())
  handler:=New(runtime,verifier,connectors.Registry{},slog.New(slog.NewTextHandler(io.Discard,nil)),"")
 
  call:=func(method,path,token,body string)*httptest.ResponseRecorder{
@@ -73,6 +73,29 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
+ partnerTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ var organizationID string
+ err=partnerTx.QueryRow(ctx,"INSERT INTO partners.organizations(tenant_id,name,service_types) VALUES($1::uuid,'Verified Community Partner',ARRAY['social','legal']::text[]) RETURNING id::text",a.tenant).Scan(&organizationID)
+ if err!=nil{_ = partnerTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=partnerTx.Exec(ctx,"UPDATE partners.organizations SET verified_at=now() WHERE id=$1::uuid",organizationID);err!=nil{_ = partnerTx.Rollback(ctx);t.Fatal(err)}
+ if err:=partnerTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ consent:=call(http.MethodGet,"/v1/partners/referral-consent","fixture-a","")
+ if consent.Code!=http.StatusOK||!strings.Contains(consent.Body.String(),partnerReferralConsentVersion){t.Fatalf("partner referral consent unavailable: %d %s",consent.Code,consent.Body.String())}
+ directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=social","fixture-a","")
+ if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),organizationID){t.Fatalf("verified partner directory unavailable: %d %s",directory.Code,directory.Body.String())}
+ referralBody:="{\"organization_id\":\""+organizationID+"\",\"service_type\":\"social\",\"consent_version\":\""+partnerReferralConsentVersion+"\",\"accepted\":true}"
+ referral:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",referralBody)
+ if referral.Code!=http.StatusCreated||!strings.Contains(referral.Body.String(),"\"external_delivery\":false"){t.Fatalf("partner referral creation failed or delivery boundary missing: %d %s",referral.Code,referral.Body.String())}
+ var referralPayload map[string]any
+ if err:=json.Unmarshal(referral.Body.Bytes(),&referralPayload);err!=nil{t.Fatal(err)}
+ referralObject,ok:=referralPayload["referral"].(map[string]any);if !ok{t.Fatalf("partner referral object missing: %#v",referralPayload)}
+ referralID,ok:=referralObject["id"].(string);if !ok||referralID==""{t.Fatalf("partner referral id missing: %#v",referralObject)}
+ referralList:=call(http.MethodGet,"/v1/partners/referrals","fixture-a","")
+ if referralList.Code!=http.StatusOK||!strings.Contains(referralList.Body.String(),referralID){t.Fatalf("partner referral list failed: %d %s",referralList.Code,referralList.Body.String())}
+ referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referralID,"fixture-a","{\"status\":\"withdrawn\"}")
+ if referralWithdrawn.Code!=http.StatusOK{t.Fatalf("partner referral withdrawal failed: %d %s",referralWithdrawn.Code,referralWithdrawn.Body.String())}
+
  caseCreated:=call(http.MethodPost,"/v1/cases","fixture-a",`{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
  if caseCreated.Code!=http.StatusCreated{t.Fatalf("case creation failed: %d %s",caseCreated.Code,caseCreated.Body.String())}
  var caseRecord caseItem
