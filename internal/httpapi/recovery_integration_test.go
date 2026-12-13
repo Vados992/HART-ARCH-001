@@ -174,9 +174,20 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social']) RETURNING id::text`,a.tenant).Scan(&partnerID)
  if err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
  if _,err:=partnerSeedTx.Exec(ctx,`UPDATE partners.organizations SET verified_at=now() WHERE id=$1::uuid`,partnerID);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
- if _,err:=partnerSeedTx.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types)
- VALUES($1::uuid,'Unverified Partner',ARRAY['housing'])`,a.tenant);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
+ var unverifiedPartnerID string
+ if err:=partnerSeedTx.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types)
+ VALUES($1::uuid,'Unverified Partner',ARRAY['housing']) RETURNING id::text`,a.tenant).Scan(&unverifiedPartnerID);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
  if err:=partnerSeedTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ deniedRegistryTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:a.user,TenantID:a.tenant,ExternalSubject:a.subject,Purpose:"social_support",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=deniedRegistryTx.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types) VALUES($1::uuid,'Untrusted Partner',ARRAY['housing'])`,a.tenant);err==nil{_ = deniedRegistryTx.Rollback(ctx);t.Fatal("veteran must not create partner registry entries")}
+ _=deniedRegistryTx.Rollback(ctx)
+ deniedTenantChangeTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=deniedTenantChangeTx.Exec(ctx,`UPDATE partners.organizations SET tenant_id=$2::uuid WHERE id=$1::uuid`,partnerID,b.tenant);err==nil{_ = deniedTenantChangeTx.Rollback(ctx);t.Fatal("partner verifier must not change immutable tenant ownership")}
+ _=deniedTenantChangeTx.Rollback(ctx)
+ unverifiedReferral:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+unverifiedPartnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
+ if unverifiedReferral.Code!=http.StatusNotFound{t.Fatalf("unverified partner must not receive referrals: %d %s",unverifiedReferral.Code,unverifiedReferral.Body.String())}
  directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","fixture-a","")
  if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
  noConsent:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
