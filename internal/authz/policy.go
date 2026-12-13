@@ -84,6 +84,10 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
  }
 
 	if r.Type=="service_directory" && action=="read" && c.Purpose=="social_support" && (has("veteran")||has("coordinator")||has("social_worker")||has("legal_advisor")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_verified_service_directory") }
+	if r.Type=="employment_application" {
+		if c.Purpose=="employment_support" && self && (action=="read"||action=="create"||action=="update") { return allow("veteran_own_employment_application") }
+		return deny("employment_application_requires_veteran_owner_and_employment_purpose")
+	}
 	if r.Type=="employment_opportunity" && action=="read" && c.Purpose=="employment_support" && (has("veteran")||has("coordinator")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_employment_opportunity_directory") }
 
 	if self {
