@@ -52,8 +52,8 @@ func(g *Gateway)Do(ctx context.Context,method,path,requestID,idempotencyKey stri
  switch method{case http.MethodGet,http.MethodPost,http.MethodPut,http.MethodPatch,http.MethodDelete:default:return GatewayResponse{},errors.New("unsupported connector HTTP method")}
  if len(body)>1<<20{return GatewayResponse{},errors.New("connector request body exceeds 1 MiB")}
  rel,err:=url.ParseRequestURI(path)
- if err!=nil||rel.IsAbs()||rel.Host!=""||rel.User!=nil||rel.Fragment!=""||!strings.HasPrefix(rel.Path,"/")||strings.Contains(rel.Path,"..")||strings.Contains(path,"\\"){return GatewayResponse{},ErrUnsafeTarget}
- target:=g.base.ResolveReference(rel)
+ if err!=nil||rel.IsAbs()||rel.Host!=""||rel.User!=nil||rel.Fragment!=""||!strings.HasPrefix(rel.Path,"/")||strings.HasPrefix(rel.Path,"//")||strings.Contains(rel.Path,"\\")||strings.Contains(rel.Path,"..")||strings.Contains(path,"\\"){return GatewayResponse{},ErrUnsafeTarget}
+ target:=g.base.ResolveReference(&url.URL{Path:strings.TrimPrefix(rel.Path,"/"),RawQuery:rel.RawQuery})
  if target.Scheme!="https"||!strings.EqualFold(target.Host,g.base.Host){return GatewayResponse{},ErrUnsafeTarget}
  token,err:=g.accessToken(ctx);if err!=nil{return GatewayResponse{},err}
  req,err:=http.NewRequestWithContext(ctx,method,target.String(),bytes.NewReader(body));if err!=nil{return GatewayResponse{},err}
