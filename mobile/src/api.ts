@@ -46,6 +46,30 @@ export type EmploymentOpportunity = {
   description: string;
 };
 
+export type PartnerOrganization = {
+  id: string;
+  name: string;
+  service_types: string[];
+};
+
+export type PartnerReferral = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  service_type: string;
+  status: string;
+  consent_version: string;
+  consented_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PartnerReferralConsent = {
+  version: string;
+  text: string;
+  disclosure: string;
+};
+
 const API_URL = (process.env.EXPO_PUBLIC_HART_API_URL ?? "").replace(/\/$/, "");
 
 async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -72,6 +96,10 @@ export const hartApi = {
   cases: async (token: string) => (await request<{ items: SupportCase[] }>("/v1/cases", token)).items,
   createCase: (token: string, input: { title: string; description: string; category: string }) =>
     request<SupportCase>("/v1/cases", token, { method: "POST", body: JSON.stringify(input) }),
+  assignCase: (token: string, id: string, input: { user_id: string; relationship: string }) =>
+    request<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, { method: "POST", body: JSON.stringify(input) }),
+  updateCaseStatus: (token: string, id: string, status: string) =>
+    request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   recoveryPlans: async (token: string) => (await request<{ items: RecoveryPlan[] }>("/v1/recovery/plans", token)).items,
   createRecoveryPlan: (token: string, goals: string[]) =>
@@ -92,5 +120,18 @@ export const hartApi = {
     request<LegalMatter>(`/v1/legal/matters/${id}`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   employmentOpportunities: async (token: string) =>
-    (await request<{ items: EmploymentOpportunity[] }>("/v1/employment/opportunities", token)).items
+    (await request<{ items: EmploymentOpportunity[] }>("/v1/employment/opportunities", token)).items,
+
+  partnerReferralConsent: (token: string) =>
+    request<PartnerReferralConsent>("/v1/partners/referral-consent", token),
+  partnerOrganizations: async (token: string, serviceType?: string) => {
+    const query = serviceType ? `?service_type=${encodeURIComponent(serviceType)}` : "";
+    return (await request<{ items: PartnerOrganization[] }>(`/v1/partners/organizations${query}`, token)).items;
+  },
+  partnerReferrals: async (token: string) =>
+    (await request<{ items: PartnerReferral[] }>("/v1/partners/referrals", token)).items,
+  createPartnerReferral: (token: string, input: { organization_id: string; service_type: string; consent_version: string; accepted: boolean }) =>
+    request<{ referral: PartnerReferral; external_delivery: boolean }>("/v1/partners/referrals", token, { method: "POST", body: JSON.stringify(input) }),
+  withdrawPartnerReferral: (token: string, id: string) =>
+    request<PartnerReferral>(`/v1/partners/referrals/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) })
 };
