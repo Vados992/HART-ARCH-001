@@ -1,1 +1,31 @@
-# HART-ARCH-001
+# HART — National Veterans Support, Recovery & Reintegration Platform
+
+Architecture: HART-ARCH-001 · Version 1.0.1 · Author: Vadym Tsinderhoz, Independent System Architect.
+
+Civilian support and case-management platform. HART is not a military command system, medical decision system, or replacement for government registries.
+
+## Current implementation
+Runnable Go API foundation, PostgreSQL schema/migrations, OAuth 2.0 RFC 7662 token introspection, role-aware case access, audit events, connector configuration readiness, Docker Compose, tests and CI.
+
+## Run locally
+```bash
+cp .env.example .env
+docker compose up --build
+```
+Check `GET http://localhost:8080/healthz` and `GET /readyz`.
+
+Protected endpoints require an access token validated by the configured RFC 7662 introspection service. If identity integration is not configured, protected routes fail closed with HTTP 503.
+
+## API
+- GET /healthz
+- GET /readyz
+- GET /v1/me
+- GET /v1/cases
+- POST /v1/cases
+- GET /v1/connectors/status (admin/auditor only)
+
+## Government integrations
+Diia, ЄДРВВ, ЕСОЗ and НСЗУ are NOT connected by default. This repository does not invent provider endpoints or claim authorization. Production integration requires official API documentation, agreements, legal grounds, scopes, sandbox credentials and security approval. Connector status only checks whether configuration values are present.
+
+## Production gate
+Not approved for production or clinical use. Before real data: legal review/DPIA, provider-specific adapters, full ABAC/RLS, MFA, managed KMS/secrets, independent penetration test, immutable external audit, retention policy, incident response, backup/restore drills and operational validation. Use synthetic data only in development.
