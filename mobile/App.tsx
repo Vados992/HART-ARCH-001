@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Text,
+  ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Switch, Text,
   TextInput, View, StyleSheet, Switch
 } from "react-native";
 import * as AuthSession from "expo-auth-session";
@@ -100,6 +100,9 @@ export default function App() {
         setSocialApplications(socialRows);
         setLegalMatters(legalRows);
         setOpportunities(opportunityRows);
+        setPartnerOrganizations(organizationRows);
+        setPartnerReferrals(referralRows);
+        setPartnerConsent(consent);
         setReferralConsent(consent);
         setPartnerOrganizations(organizations);
         setPartnerReferrals(referrals);
@@ -379,6 +382,41 @@ export default function App() {
           )}
         </View>
 
+
+        <View style={styles.card}>
+          <Text style={styles.section}>Verified partner referrals</Text>
+          <Text style={styles.body}>{partnerConsent?.text ?? "Referral consent information is unavailable."}</Text>
+          <Text style={styles.caption}>{partnerConsent?.disclosure ?? "Referral delivery status is not available."}</Text>
+          <View style={styles.switchRow}>
+            <Switch value={referralConsentAccepted} onValueChange={setReferralConsentAccepted} disabled={loading || !partnerConsent} />
+            <Text style={styles.body}>I accept this referral consent.</Text>
+          </View>
+          {partnerReferrals.length === 0 ? <Text style={styles.body}>No partner referrals.</Text> : partnerReferrals.map(referral =>
+            <View key={referral.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{referral.organization_name}</Text>
+              <Text style={styles.body}>{referral.service_type} · {referral.status}</Text>
+              <Text style={styles.caption}>External delivery: no</Text>
+              {referral.status === "submitted"
+                ? <Button title="Withdraw referral" onPress={() => runAction(() => hartApi.withdrawPartnerReferral(token, referral.id))} disabled={loading} />
+                : null}
+            </View>
+          )}
+          {partnerOrganizations.map(organization =>
+            <View key={organization.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{organization.name}</Text>
+              {organization.service_types.filter(type => !["medical", "psychological", "rehabilitation"].includes(type)).map(type =>
+                <Button key={type} title={`Request ${type.replaceAll("_", " ")} referral`}
+                  onPress={() => runAction(() => hartApi.createPartnerReferral(token, {
+                    organization_id: organization.id,
+                    service_type: type,
+                    consent_version: partnerConsent?.version ?? "",
+                    accepted: referralConsentAccepted
+                  }))}
+                  disabled={loading || !referralConsentAccepted || !partnerConsent} />
+              )}
+            </View>
+          )}
+        </View>
         <View style={styles.card}>
           <Text style={styles.section}>Employment opportunities</Text>
           {opportunities.length === 0 ? <Text style={styles.body}>No published opportunities are currently available.</Text> : opportunities.map(item =>
@@ -409,6 +447,7 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, backgroundColor: "#fff" },
   multiline: { minHeight: 90, textAlignVertical: "top" },
   caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10, gap: 4 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   caseTitle: { fontWeight: "600", color: "#172b45" }
 });
