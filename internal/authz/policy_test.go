@@ -89,3 +89,17 @@ func TestPartnerReferralsAreVeteranSelfServiceOnly(t *testing.T) {
  staff:=Subject{ID:"staff",TenantID:"t1",Roles:[]string{"social_worker"}}
  if got:=Evaluate(staff,"read",Resource{Type:"partner_referral",TenantID:"t1",AssignedUserID:"staff",Sensitivity:"standard"},RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("staff must not read veteran-owned referrals through self-service policy: %+v",got)}
 }
+
+func TestAssignedCaseStaffAreLimitedToTheirServiceCategory(t *testing.T) {
+ cases:=[]struct{role,category string;allow bool}{
+  {"social_worker","social",true},{"social_worker","navigation",true},{"social_worker","legal",false},
+  {"legal_advisor","legal",true},{"legal_advisor","social",false},
+  {"employer_partner","employment",true},{"employer_partner","social",false},
+ }
+ for _,tc:=range cases{
+  subject:=Subject{ID:"staff",TenantID:"t1",Roles:[]string{tc.role}}
+  resource:=Resource{Type:"support_case",TenantID:"t1",AssignedUserID:"staff",Sensitivity:"standard",Attributes:map[string]string{"category":tc.category}}
+  got:=Evaluate(subject,"read",resource,RequestContext{Purpose:"case_management"})
+  if got.Allow!=tc.allow{t.Fatalf("role=%s category=%s expected allow=%v, got %+v",tc.role,tc.category,tc.allow,got)}
+ }
+}
