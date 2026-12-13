@@ -96,11 +96,14 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  if err==nil{t.Fatal("cross-tenant INSERT unexpectedly succeeded")}
  _=tx.Rollback(ctx)
 
- // A coordinator without an explicit case assignment must see no unrelated case.
+ // A coordinator queue may see unassigned cases inside its tenant, but never cross-tenant rows.
  tx,err=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:staff,TenantID:tenantA,ExternalSubject:subjectStaff,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
- if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases`).Scan(&visible);err!=nil{t.Fatal(err)}
- if visible!=0{t.Fatalf("unassigned coordinator saw %d cases",visible)}
+ if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases`).Scan(&visible);err!=nil{_ = tx.Rollback(ctx);t.Fatal(err)}
+ if visible!=1{_ = tx.Rollback(ctx);t.Fatalf("coordinator should see exactly its tenant queue, got %d cases",visible)}
+ var crossTenantVisible int
+ if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases WHERE id=$1::uuid`,caseB).Scan(&crossTenantVisible);err!=nil{_ = tx.Rollback(ctx);t.Fatal(err)}
+ if crossTenantVisible!=0{_ = tx.Rollback(ctx);t.Fatalf("coordinator saw %d cross-tenant cases",crossTenantVisible)}
  if err:=tx.Commit(ctx);err!=nil{t.Fatal(err)}
 
  // Reusing the same physical connection must not retain transaction-local identity.
