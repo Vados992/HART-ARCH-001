@@ -1,5 +1,4 @@
 # Operational deployment gates
-
 - Keep migration-owner and runtime DB credentials separate. Runtime must be NOSUPERUSER and NOBYPASSRLS.
 - Replace all local passwords before any shared environment. Do not expose PostgreSQL publicly.
 - Terminate TLS at managed ingress/WAF; enforce TLS 1.2+ and secure headers.

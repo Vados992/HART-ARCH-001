@@ -1,4 +1,4 @@
--- Local development only. Replace credentials with generated managed secrets in production.
+-- Local development only. Production credentials must be generated and managed externally.
 CREATE ROLE hart_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD 'change-me-runtime-local-only';
 GRANT CONNECT ON DATABASE hart TO hart_runtime;
 GRANT USAGE ON SCHEMA public TO hart_runtime;
