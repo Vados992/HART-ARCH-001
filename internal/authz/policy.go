@@ -82,14 +82,11 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 	if self {
 		switch action { case "read","create","update": return allow("owner_access") }
 	}
-	if assigned {
-		if r.Type=="support_case" && r.Attributes["category"]=="employment" && has("employer_partner") && (action=="read"||action=="update") { return allow("assigned_employment_partner_case") }
-		switch action {
-		case "read":
-			if has("coordinator") || has("social_worker") || has("legal_advisor") { return allow("assigned_case_read") }
-		case "update":
-			if has("coordinator") || has("social_worker") || has("legal_advisor") { return allow("assigned_case_update") }
-		}
+	if assigned && r.Type=="support_case" && (action=="read"||action=="update") {
+		category:=r.Attributes["category"]
+		if has("social_worker") && (category=="social"||category=="navigation") { return allow("assigned_social_support_case") }
+		if has("legal_advisor") && category=="legal" { return allow("assigned_legal_support_case") }
+		if has("employer_partner") && category=="employment" { return allow("assigned_employment_partner_case") }
 	}
 	if has("admin") && (action=="read" || action=="create" || action=="update") && r.Type!="clinical_record" && r.Type!="psychological_record" {
 		return allow("tenant_admin_nonclinical")
