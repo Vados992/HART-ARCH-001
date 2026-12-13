@@ -58,6 +58,15 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 	}
 	if r.Sensitivity!="" && r.Sensitivity!="standard" { return deny("unknown_sensitivity_class") }
 
+ // Legal matters are restricted to the veteran concerned and explicitly assigned
+ // legal advisers. Tenant administrators do not receive blanket matter access.
+ if r.Type=="legal_matter" {
+  if c.Purpose!="legal_assistance" { return deny("legal_matter_requires_legal_assistance_purpose") }
+  if self && (action=="read"||action=="create"||action=="update") { return allow("veteran_own_legal_matter") }
+  if assigned && has("legal_advisor") && (action=="read"||action=="update") { return allow("assigned_legal_advisor") }
+  return deny("legal_matter_requires_owner_or_assigned_legal_advisor")
+ }
+
 	if r.Type=="service_directory" && action=="read" && c.Purpose=="social_support" && (has("veteran")||has("coordinator")||has("social_worker")||has("legal_advisor")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_verified_service_directory") }
 	if r.Type=="employment_opportunity" && action=="read" && c.Purpose=="employment_support" && (has("veteran")||has("coordinator")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_employment_opportunity_directory") }
 
