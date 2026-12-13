@@ -10,7 +10,7 @@ The following engineering slices are present in this branch. Their current commi
 - **PostgreSQL RLS:** CI provisions PostgreSQL 16 and a non-superuser runtime role without BYPASSRLS or protected-table ownership. Integration tests cover migration idempotency, cross-tenant row isolation, spoofed-tenant inserts, unassigned coordinator denial, transaction-local context reset on a reused connection, tenant-scoped audit writes, OIDC middleware and tenant-scoped recovery workflow behavior.
 - **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
 - **HART-CASE:** authenticated support request list/create, coordinator assignment/reassignment, assigned-staff queue visibility and controlled status transitions. Assignment requires an active same-tenant staff identity with a relationship-specific role; both case and veteran assignment records are updated under RLS. Escalation, SLA, notifications, appeals and full closure operations remain incomplete.
-- **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
+- **HART-RECOVERY:** veteran recovery plan list/create/status transitions plus assigned coordinator queue and review transitions. Goals are restricted to a controlled non-clinical code set; RLS separates self_access from case_management, requires an active assignment and database triggers enforce role-specific transitions.
 - **HART-SOCIAL:** veteran self-service application list/create/withdraw plus assigned social-worker queue and review transitions. RLS separates self_access from social_support purpose, checks active veteran assignments, and database triggers enforce status transitions. Evidence/document handling, notifications, approval criteria and closure workflows remain incomplete.
 - **HART-WORK:** authenticated tenant-scoped opportunity directory plus veteran-owned, consent-versioned internal employment application create/list/withdraw. Applications remain inside HART and are not sent to employers. The consent wording is a technical placeholder pending legal review. A restricted opportunity_publisher role can publish opportunities under RLS; there is no public publisher API. Employer review, candidate matching, notifications and external delivery remain incomplete.
 - **HART-LEGAL:** structured legal intake by allowlisted matter code, veteran list/withdrawal, assigned legal-adviser queue and coordinator assignment. Coordinator RLS access is restricted to the server-derived assign_legal_matter operation; tenant administrators do not receive blanket matter access.
@@ -32,6 +32,8 @@ The following engineering slices are present in this branch. Their current commi
 - PATCH /v1/cases/{id}/status
 - GET /v1/recovery/plans
 - POST /v1/recovery/plans
+- GET /v1/recovery/assigned
+- PATCH /v1/recovery/assigned/{id}/status
 - PATCH /v1/recovery/plans/{id}
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
