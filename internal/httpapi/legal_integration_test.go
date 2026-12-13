@@ -60,7 +60,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
- created:=call(http.MethodPost,"/v1/legal/matters","legal-veteran-token",`{"summary":"Need help reviewing an employment contract."}`)
+ created:=call(http.MethodPost,"/v1/legal/matters","legal-veteran-token",`{"matter_code":"employment_rights"}`)
  if created.Code!=http.StatusCreated{t.Fatalf("veteran legal intake failed: %d %s",created.Code,created.Body.String())}
  var matter legalMatter
  if err:=json.Unmarshal(created.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
