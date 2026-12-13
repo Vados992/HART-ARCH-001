@@ -21,6 +21,7 @@ type requestPrincipal struct {
  Subject string
  UserID string
  TenantID string
+ RequestID string
  Scopes []string
  Roles []string
 }
