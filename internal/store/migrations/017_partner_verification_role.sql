@@ -38,5 +38,7 @@ WITH CHECK (
  tenant_id=authz.current_tenant_id()
  AND authz.has_role('partner_verifier')
 );
-GRANT INSERT,UPDATE ON TABLE partners.organizations TO hart_runtime;
+REVOKE INSERT,UPDATE ON TABLE partners.organizations FROM hart_runtime;
+GRANT INSERT(tenant_id,name,service_types) ON TABLE partners.organizations TO hart_runtime;
+GRANT UPDATE(name,service_types,verified_at) ON TABLE partners.organizations TO hart_runtime;
 COMMIT;
