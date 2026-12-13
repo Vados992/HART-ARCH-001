@@ -110,4 +110,33 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if advisorReview.Code!=http.StatusOK{t.Fatalf("assigned advisor status transition failed: %d %s",advisorReview.Code,advisorReview.Body.String())}
  ownerWithdraw:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"recovery-token-a",`{"status":"withdrawn"}`)
  if ownerWithdraw.Code!=http.StatusOK{t.Fatalf("veteran withdrawal failed: %d %s",ownerWithdraw.Code,ownerWithdraw.Body.String())}
+
+ consent:=call(http.MethodGet,"/v1/partners/referral-consent","recovery-token-a","")
+ if consent.Code!=http.StatusOK||!strings.Contains(consent.Body.String(),"not transmitted"){t.Fatalf("partner referral consent disclosure missing: %d %s",consent.Code,consent.Body.String())}
+ var partnerID string
+ err=migrator.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
+ VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social'],now()) RETURNING id::text`,a.tenant).Scan(&partnerID)
+ if err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
+ VALUES($1::uuid,'Unverified Partner',ARRAY['housing'],NULL)`,a.tenant);err!=nil{t.Fatal(err)}
+ directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","recovery-token-a","")
+ if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
+ noConsent:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
+ if noConsent.Code!=http.StatusBadRequest{t.Fatalf("referral without affirmative consent should fail: %d %s",noConsent.Code,noConsent.Body.String())}
+ referralCreated:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
+ if referralCreated.Code!=http.StatusCreated{t.Fatalf("partner referral create failed: %d %s",referralCreated.Code,referralCreated.Body.String())}
+ if !strings.Contains(referralCreated.Body.String(),`"external_delivery":false`){t.Fatalf("referral must not be sent to external partner: %s",referralCreated.Body.String())}
+ var referralEnvelope struct{Referral partnerReferral `json:"referral"`}
+ if err:=json.Unmarshal(referralCreated.Body.Bytes(),&referralEnvelope);err!=nil{t.Fatal(err)}
+ referral:=referralEnvelope.Referral
+ if referral.ID==""||referral.Status!="submitted"||referral.OrganizationName!="Verified Housing Partner"||referral.ConsentVersion!="1.0"{t.Fatalf("unexpected partner referral: %+v",referral)}
+ referralList:=call(http.MethodGet,"/v1/partners/referrals","recovery-token-a","")
+ if referralList.Code!=http.StatusOK||!strings.Contains(referralList.Body.String(),referral.ID){t.Fatalf("veteran referral list failed: %d %s",referralList.Code,referralList.Body.String())}
+ outsiderReferral:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-b",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
+ if outsiderReferral.Code!=http.StatusNotFound{t.Fatalf("cross-tenant partner reference must be hidden: %d %s",outsiderReferral.Code,outsiderReferral.Body.String())}
+ referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ if referralWithdrawn.Code!=http.StatusOK||!strings.Contains(referralWithdrawn.Body.String(),"Verified Housing Partner"){t.Fatalf("partner referral withdrawal failed: %d %s",referralWithdrawn.Code,referralWithdrawn.Body.String())}
+ referralWithdrawnAgain:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ if referralWithdrawnAgain.Code!=http.StatusConflict{t.Fatalf("repeated partner referral withdrawal should fail: %d %s",referralWithdrawnAgain.Code,referralWithdrawnAgain.Body.String())}
+
 }
