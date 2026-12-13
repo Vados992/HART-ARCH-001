@@ -25,5 +25,5 @@ func(s *Server)listEmploymentOpportunities(w http.ResponseWriter,r *http.Request
  for rows.Next(){var v employmentOpportunity;if err:=rows.Scan(&v.ID,&v.Title,&v.Description);err!=nil{writeError(w,500,"employment_directory_scan_failed");return};items=append(items,v)}
  if err:=rows.Err();err!=nil{writeError(w,500,"employment_directory_unavailable");return}
  if err:=s.audit(r.Context(),tx,p,"list","employment_opportunity_directory","",p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
- writeJSON(w,200,map[string]any{"items":items,"note":"Read-only opportunity discovery; applications and candidate matching are not available in this release."})
+ writeJSON(w,200,map[string]any{"items":items,"note":"Opportunity discovery only; applications are recorded inside HART and are not sent to employers. Matching is not available in this release."})
 }
