@@ -1,6 +1,6 @@
 export type Me = { subject: string; user_id: string; tenant_id: string; roles: string[]; scopes: string[] };
 export type Profile = { id: string; display_name: string; preferred_language: string; [key: string]: unknown };
-export type SupportCase = { id: string; title: string; description: string; category: string; status: string; created_at: string; updated_at: string; assigned_to?: string | null };
+export type SupportCase = { id: string; title: string; description: string; category: string; status: string; created_by: string; created_at: string; updated_at: string; assigned_to?: string | null };
 export type RecoveryPlan = { id: string; status: string; goals: string[]; created_at: string; updated_at: string };
 export type SocialApplication = { id: string; service_code: string; status: string; created_at: string; updated_at: string };
 export type LegalMatter = { id: string; matter_code: string; status: string; created_at: string; updated_at: string };
