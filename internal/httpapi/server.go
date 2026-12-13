@@ -14,6 +14,7 @@ import (
  "github.com/jackc/pgx/v5/pgxpool"
  "github.com/Vados992/HART-ARCH-001/internal/auth"
  "github.com/Vados992/HART-ARCH-001/internal/authz"
+ "github.com/Vados992/HART-ARCH-001/internal/ai"
  "github.com/Vados992/HART-ARCH-001/internal/connectors"
 )
 
@@ -40,6 +41,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("POST /v1/cases",s.protect("case_management",http.HandlerFunc(s.createCase)))
  m.Handle("GET /v1/connectors/status",s.protect("administration",http.HandlerFunc(s.connectorStatus)))
  m.Handle("GET /v1/analytics/summary",s.protect("administration",http.HandlerFunc(s.analyticsSummary)))
+ m.Handle("GET /v1/ai/navigation",s.protect("social_support",http.HandlerFunc(s.navigation)))
  return s.cors(m)
 }
 
@@ -138,6 +140,17 @@ func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=g
   if !s.authorize(p,"read",resource,"case_management",false){writeError(w,403,"abac_denied");return}
   items=append(items,v)};if e=rows.Err();e!=nil{writeError(w,500,"case_query_failed");return};if e=s.audit(r.Context(),tx,p,"list","support_case","",p.RequestID);e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":items})}
 func(s *Server)createCase(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};r.Body=http.MaxBytesReader(w,r.Body,16<<10);var in caseInput;d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(&in);e!=nil{writeError(w,400,"invalid_json");return};in.Title=strings.TrimSpace(in.Title);in.Description=strings.TrimSpace(in.Description);in.Category=strings.TrimSpace(in.Category);if len(in.Title)<3||len(in.Title)>180||len(in.Description)>5000||!validCategory(in.Category){writeError(w,400,"validation_failed");return};id:=uuid.New();if !s.authorize(p,"create",authz.Resource{Type:"support_case",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"case_management",false){writeError(w,403,"abac_denied");return};var v caseItem;e:=tx.QueryRow(r.Context(),`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1,$2,$3,$4,$5,$6::uuid) RETURNING `+columns,id,in.Title,in.Description,in.Category,p.Subject,p.TenantID).Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt,&v.TenantID);if e!=nil{writeError(w,403,"case_create_denied");return};if e=s.audit(r.Context(),tx,p,"create","support_case",v.ID,p.RequestID);e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,201,v)}
+func(s *Server)navigation(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ if !s.authorize(p,"read",authz.Resource{Type:"service_directory",TenantID:p.TenantID,Sensitivity:"standard"},"social_support",false){writeError(w,403,"forbidden");return}
+ serviceType,err:=ai.NormalizeServiceType(r.URL.Query().Get("service_type"))
+ if err!=nil{writeError(w,400,"unsupported_service_type");return}
+ items,err:=ai.FindVerifiedServices(r.Context(),tx,serviceType)
+ if err!=nil{writeError(w,500,"service_directory_unavailable");return}
+ if err=s.audit(r.Context(),tx,p,"navigate","verified_service_directory",serviceType,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,map[string]any{"items":items,"mode":"deterministic_verified_directory","note":"Directory navigation only; no eligibility, diagnosis, referral or treatment decision is made."})
+}
+
 func(s *Server)analyticsSummary(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"read",authz.Resource{Type:"analytics_summary",TenantID:p.TenantID,Sensitivity:"standard"},"administration",false){writeError(w,403,"forbidden");return}
