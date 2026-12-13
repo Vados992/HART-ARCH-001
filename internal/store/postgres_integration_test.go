@@ -75,6 +75,14 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  var visible int
  if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases`).Scan(&visible);err!=nil{t.Fatal(err)}
  if visible!=1{t.Fatalf("cross-tenant row visible: expected 1, got %d",visible)}
+ if err:=tx.QueryRow(ctx,`SELECT count(*) FROM veteran.profiles`).Scan(&visible);err!=nil{t.Fatal(err)}
+ if visible!=1{t.Fatalf("owner should see exactly one profile, got %d",visible)}
+ if err:=tx.Commit(ctx);err!=nil{t.Fatal(err)}
+ otherTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userB,TenantID:tenantB,ExternalSubject:subjectB,Purpose:"self_access",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if err:=otherTx.QueryRow(ctx,`SELECT count(*) FROM veteran.profiles`).Scan(&visible);err!=nil{t.Fatal(err)}
+ if visible!=0{t.Fatalf("cross-tenant profile became visible: %d",visible)}
+ if err:=otherTx.Commit(ctx);err!=nil{t.Fatal(err)}
  // RLS WITH CHECK must reject an attempt to write into another tenant.
  _,err=tx.Exec(ctx,`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1::uuid,'Spoofed tenant','','social',$2,$3::uuid)`,uuid.NewString(),subjectA,tenantB)
  if err==nil{t.Fatal("cross-tenant INSERT unexpectedly succeeded")}
