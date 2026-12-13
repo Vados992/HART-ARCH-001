@@ -1,0 +1,36 @@
+# PostgreSQL role separation and deployment
+
+## Runtime and migration identities
+
+HART uses two database identities:
+
+- `hart_runtime`: the API connection. It must be `NOSUPERUSER`, `NOBYPASSRLS`, and must not own protected tables. Migration 006 grants only the operations currently required by the API.
+- Migration owner: a separate deployment identity that owns the schemas/tables and applies versioned migrations. It must not be exposed to the API process.
+
+The local Compose bootstrap uses `hart_migrator` as the PostgreSQL initialization user for convenience. This local bootstrap user is privileged and is **not** a production role template. In production, provision a dedicated non-superuser migration owner with schema ownership and the minimum DDL privileges required by the migration set.
+
+## Local development
+
+`compose.yaml` creates a local-only `hart_runtime` login through `infra/db/init/01-runtime-role.sh`. The API uses the runtime URL; the migration command uses the migration URL.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+The local credentials in the example file are development-only and must be replaced outside a disposable local environment.
+
+## Production deployment sequence
+
+1. Provision the database, schema owner, runtime login, and grants through the managed database control plane.
+2. Ensure the runtime login has neither `SUPERUSER`, `BYPASSRLS`, nor ownership of protected tables.
+3. Inject `MIGRATIONS_DATABASE_URL` only into the one-shot migration job.
+4. Run `go run ./cmd/hart-migrate` as a deployment step using the migration identity.
+5. Start API replicas with `APP_ENV=production` and only `DATABASE_URL` for `hart_runtime`; the API process does not apply schema migrations in production.
+6. Verify schema version, RLS tests, health/readiness, backups and restore before opening traffic.
+
+Do not store migration credentials in the API deployment. Rotate runtime and migration credentials independently. Use a managed secret store, TLS database connections, network allowlists and audited break-glass access.
+
+## Scope of current grants
+
+Migration 006 grants the runtime role access to the identity mapping and role catalogue, the current support-case API tables, the append-only audit insert path, required RLS helper functions and the audit sequence. It does not grant blanket DML access to every domain schema. Add grants only alongside a reviewed module implementation and its RLS policies.
