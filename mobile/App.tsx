@@ -69,9 +69,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [assigneeUserId, setAssigneeUserId] = useState("");
+  const [assignmentRelationship, setAssignmentRelationship] = useState("social_support");
 
   const configured = Boolean(ISSUER && CLIENT_ID && process.env.EXPO_PUBLIC_HART_API_URL);
   const isVeteran = Boolean(profile?.roles.includes("veteran"));
+  const isCoordinator = Boolean(profile?.roles.includes("coordinator") || profile?.roles.includes("admin"));
   const roleLabel = useMemo(() => {
     if (!profile) return "Not authenticated";
     if (profile.roles.includes("admin")) return "Administrator";
@@ -299,6 +302,17 @@ export default function App() {
           <View key={item.id} style={styles.caseRow}>
             <Text style={styles.caseTitle}>{item.title}</Text>
             <Text style={styles.body}>{item.category} · {item.status}</Text>
+            {isCoordinator ? <>
+              <TextInput style={styles.input} placeholder="Staff user UUID" value={assigneeUserId} onChangeText={setAssigneeUserId} autoCapitalize="none" />
+              <Text style={styles.caption}>Assignment relationship: {assignmentRelationship}</Text>
+              <View style={styles.assignmentButtons}>
+                <Button title="Social" onPress={() => setAssignmentRelationship("social_support")} />
+                <Button title="Legal" onPress={() => setAssignmentRelationship("legal_assistance")} />
+                <Button title="Employment" onPress={() => setAssignmentRelationship("employment_support")} />
+              </View>
+              <Button title="Assign staff member" onPress={() => runAction(() => hartApi.assignCase(token, item.id, assigneeUserId.trim(), assignmentRelationship))} disabled={loading || assigneeUserId.trim().length === 0} />
+              {item.status !== "closed" ? <Button title="Close case" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "closed"))} disabled={loading} /> : null}
+            </> : null}
           </View>
         )}
         <TextInput style={styles.input} placeholder="Request title" value={title} onChangeText={setTitle} maxLength={180} />
@@ -462,6 +476,7 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, backgroundColor: "#fff" },
   multiline: { minHeight: 90, textAlignVertical: "top" },
   caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10, gap: 4 },
+  assignmentButtons: { flexDirection: "row", justifyContent: "space-between", gap: 4 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   caseTitle: { fontWeight: "600", color: "#172b45" }
 });
