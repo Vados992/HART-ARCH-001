@@ -311,7 +311,15 @@ export default function App() {
                 <Button title="Employment" onPress={() => setAssignmentRelationship("employment_support")} />
               </View>
               <Button title="Assign staff member" onPress={() => runAction(() => hartApi.assignCase(token, item.id, assigneeUserId.trim(), assignmentRelationship))} disabled={loading || assigneeUserId.trim().length === 0} />
-              {item.status !== "closed" ? <Button title="Close case" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "closed"))} disabled={loading} /> : null}
+              {["open", "resolved"].includes(item.status) ? <Button title="Close case" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "closed"))} disabled={loading} /> : null}
+              {item.status === "in_progress" ? <>
+                <Button title="Mark waiting" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "waiting"))} disabled={loading} />
+                <Button title="Mark resolved" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "resolved"))} disabled={loading} />
+              </> : null}
+              {item.status === "waiting" ? <>
+                <Button title="Resume work" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "in_progress"))} disabled={loading} />
+                <Button title="Mark resolved" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "resolved"))} disabled={loading} />
+              </> : null}
             </> : null}
           </View>
         )}
