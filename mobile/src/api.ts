@@ -96,6 +96,10 @@ export const hartApi = {
   cases: async (token: string) => (await request<{ items: SupportCase[] }>("/v1/cases", token)).items,
   createCase: (token: string, input: { title: string; description: string; category: string }) =>
     request<SupportCase>("/v1/cases", token, { method: "POST", body: JSON.stringify(input) }),
+  assignCase: (token: string, id: string, userId: string, relationship: string) =>
+    request<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userId, relationship }) }),
+  updateCaseStatus: (token: string, id: string, status: string) =>
+    request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
   assignCase: (token: string, id: string, input: { user_id: string; relationship: string }) =>
     request<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, { method: "POST", body: JSON.stringify(input) }),
   updateCaseStatus: (token: string, id: string, status: string) =>
