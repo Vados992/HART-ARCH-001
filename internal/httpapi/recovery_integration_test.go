@@ -158,10 +158,9 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  var matter legalMatter
  if err:=json.Unmarshal(legalCreated.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
  if matter.MatterCode!="benefits_appeal"||matter.Status!="submitted"{t.Fatalf("unexpected legal matter: %+v",matter)}
- ownerAssignmentTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:a.user,TenantID:a.tenant,ExternalSubject:a.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
- if err!=nil{t.Fatal(err)}
- if _,err:=ownerAssignmentTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisorUser);err!=nil{_ = ownerAssignmentTx.Rollback(ctx);t.Fatal(err)}
- if err:=ownerAssignmentTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ assignmentBody:="{\\"user_id\\":\\""+advisorUser+"\\"}"
+ coordinatorAssignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord",assignmentBody)
+ if coordinatorAssignment.Code!=http.StatusOK{t.Fatalf("coordinator legal assignment failed: %d %s",coordinatorAssignment.Code,coordinatorAssignment.Body.String())}
  advisorQueue:=call(http.MethodGet,"/v1/legal/assigned","fixture-law","")
  if advisorQueue.Code!=http.StatusOK||!strings.Contains(advisorQueue.Body.String(),matter.ID){t.Fatalf("assigned legal advisor queue failed: %d %s",advisorQueue.Code,advisorQueue.Body.String())}
  advisorReview:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law",`{"status":"awaiting_information"}`)
