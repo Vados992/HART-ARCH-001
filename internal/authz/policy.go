@@ -58,7 +58,7 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 	}
 	if r.Sensitivity!="" && r.Sensitivity!="standard" { return deny("unknown_sensitivity_class") }
 
-	if r.Type=="service_directory" && action=="read" && (has("veteran")||has("coordinator")||has("social_worker")||has("legal_advisor")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_verified_service_directory") }
+	if r.Type=="service_directory" && action=="read" && c.Purpose=="social_support" && (has("veteran")||has("coordinator")||has("social_worker")||has("legal_advisor")||has("employer_partner")||has("admin")||has("auditor")) { return allow("tenant_verified_service_directory") }
 
 	if self {
 		switch action { case "read","create","update": return allow("owner_access") }
