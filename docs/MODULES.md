@@ -5,7 +5,7 @@
 | HART-ID | Identity & access | OIDC subject mapping, identity proofing, MFA and access lifecycle | RFC 7662 middleware and trusted subject/tenant mapping implemented; production IdP provisioning, MFA and step-up remain incomplete |
 | HART-PROFILE | Veteran profile | Minimum personal profile and verified attributes | Self-service GET/PUT API with tenant RLS |
 | HART-MED | Medical | Encrypted clinical records; clinician-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
-| HART-RECOVERY | Recovery | Individual recovery plans, goals, stages and referrals | Initial self-service plan lifecycle and controlled non-clinical goals |
+| HART-RECOVERY | Recovery | Individual recovery plans, goals, stages and referrals | Veteran plan lifecycle plus assigned coordinator queue and status review; milestones/referrals/outcomes incomplete |
 | HART-PSY | Psychological | Separate confidential records; psychologist-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
 | HART-SOCIAL | Social | Benefits navigation and service applications | Veteran create/list/withdraw plus assigned social-worker queue and review transitions; evidence/notifications/closure incomplete |
 | HART-LEGAL | Legal | Legal matters, assignments and case notes | Controlled-code intake, coordinator assignment and assigned-advisor status workflow; evidence and encrypted notes incomplete |
