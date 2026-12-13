@@ -16,6 +16,7 @@ import (
 type VerifiedContext struct {
 	SubjectID string
 	TenantID string
+	ExternalSubject string
 	Purpose string
 	RequestID string
 	StepUpAuthenticated bool
@@ -26,6 +27,7 @@ var ErrInvalidVerifiedContext = errors.New("invalid verified authorization conte
 func (v VerifiedContext) Validate() error {
 	if _, err := uuid.Parse(v.SubjectID); err != nil { return ErrInvalidVerifiedContext }
 	if _, err := uuid.Parse(v.TenantID); err != nil { return ErrInvalidVerifiedContext }
+	if strings.TrimSpace(v.ExternalSubject)=="" || len(v.ExternalSubject)>512 { return ErrInvalidVerifiedContext }
 	if strings.TrimSpace(v.RequestID)=="" || len(v.RequestID)>128 { return ErrInvalidVerifiedContext }
 	switch v.Purpose {
 	case "self_access", "care_delivery", "psychological_support", "case_management", "social_support", "legal_assistance", "employment_support", "administration":
@@ -47,8 +49,9 @@ func BeginScopedTx(ctx context.Context, pool *pgxpool.Pool, v VerifiedContext) (
 		set_config('app.tenant_id', $2, true),
 		set_config('app.purpose', $3, true),
 		set_config('app.request_id', $4, true),
-		set_config('app.step_up', $5, true)`,
-		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated))
+		set_config('app.step_up', $5, true),
+		set_config('app.subject', $6, true)`,
+		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated), v.ExternalSubject)
 	if err != nil { _ = tx.Rollback(ctx); return nil, err }
 	return tx, nil
 }
