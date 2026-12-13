@@ -62,6 +62,15 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  if err!=nil{t.Fatal(err)}
  if _,err:=profileTx.Exec(ctx,`INSERT INTO veteran.profiles(user_id,tenant_id,display_name) VALUES($1::uuid,$2::uuid,'Veteran A')`,userA,tenantA);err!=nil{_ = profileTx.Rollback(ctx);t.Fatal(err)}
  if err:=profileTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ auditTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userA,TenantID:tenantA,ExternalSubject:subjectA,Purpose:"self_access",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=auditTx.Exec(ctx,`INSERT INTO public.audit_events(actor_subject,action,resource_type,resource_id,request_id,tenant_id) VALUES($1,'read','profile','profile-a',$2,$3::uuid)`,subjectA,uuid.NewString(),tenantA);err!=nil{_ = auditTx.Rollback(ctx);t.Fatalf("tenant audit insert rejected: %v",err)}
+ if err:=auditTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ crossAuditTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userA,TenantID:tenantA,ExternalSubject:subjectA,Purpose:"self_access",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ _,err=crossAuditTx.Exec(ctx,`INSERT INTO public.audit_events(actor_subject,action,resource_type,resource_id,request_id,tenant_id) VALUES($1,'read','profile','profile-b',$2,$3::uuid)`,subjectA,uuid.NewString(),tenantB)
+ if err==nil{_ = crossAuditTx.Rollback(ctx);t.Fatal("cross-tenant audit insert unexpectedly succeeded")}
+ _ = crossAuditTx.Rollback(ctx)
  for _,v:=range []struct{id,title,subject,user,tenant string}{{caseA,"Tenant A case",subjectA,userA,tenantA},{caseB,"Tenant B case",subjectB,userB,tenantB}} {
   seedTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"case_management",RequestID:uuid.NewString()})
   if err!=nil{t.Fatal(err)}
