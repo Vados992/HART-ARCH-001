@@ -147,12 +147,12 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  partnerSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  var partnerID string
- err=partnerSeedTx.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
- VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social'],NULL) RETURNING id::text`,a.tenant).Scan(&partnerID)
+ err=partnerSeedTx.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types)
+ VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social']) RETURNING id::text`,a.tenant).Scan(&partnerID)
  if err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
  if _,err:=partnerSeedTx.Exec(ctx,`UPDATE partners.organizations SET verified_at=now() WHERE id=$1::uuid`,partnerID);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
- if _,err:=partnerSeedTx.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
- VALUES($1::uuid,'Unverified Partner',ARRAY['housing'],NULL)`,a.tenant);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=partnerSeedTx.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types)
+ VALUES($1::uuid,'Unverified Partner',ARRAY['housing'])`,a.tenant);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
  if err:=partnerSeedTx.Commit(ctx);err!=nil{t.Fatal(err)}
  directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","fixture-a","")
  if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
