@@ -103,10 +103,6 @@ export default function App() {
         setReferralConsent(consent);
         setPartnerOrganizations(organizations);
         setPartnerReferrals(referrals);
-        if (!selectedOrganizationID && organizations.length > 0) {
-          setSelectedOrganizationID(organizations[0].id);
-          setSelectedServiceType(organizations[0].service_types[0] ?? "");
-        }
       } else {
         setPlans([]);
         setSocialApplications([]);
@@ -141,6 +137,23 @@ export default function App() {
   useEffect(() => {
     if (token) void loadWorkspace(token);
   }, [token, loadWorkspace]);
+
+  useEffect(() => {
+    if (partnerOrganizations.length === 0) {
+      setSelectedOrganizationID("");
+      setSelectedServiceType("");
+      return;
+    }
+    const selected = partnerOrganizations.find(item => item.id === selectedOrganizationID);
+    if (!selected) {
+      setSelectedOrganizationID(partnerOrganizations[0].id);
+      setSelectedServiceType(partnerOrganizations[0].service_types[0] ?? "");
+      return;
+    }
+    if (!selected.service_types.includes(selectedServiceType)) {
+      setSelectedServiceType(selected.service_types[0] ?? "");
+    }
+  }, [partnerOrganizations, selectedOrganizationID, selectedServiceType]);
 
   useEffect(() => {
     if (response?.type !== "success" || !request?.codeVerifier || !discovery) return;
