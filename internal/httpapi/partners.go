@@ -65,8 +65,8 @@ func(s *Server)listPartnerOrganizations(w http.ResponseWriter,r *http.Request){
 func(s *Server)listPartnerReferrals(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"read",authz.Resource{Type:"partner_referral",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"social_support",false){writeError(w,403,"abac_denied");return}
- rows,err:=tx.Query(r.Context(),`SELECT r.id::text,r.organization_id::text,o.name,r.service_type,r.status,r.consent_version,r.consented_at,r.created_at,r.updated_at
- FROM partners.referrals r JOIN partners.organizations o ON o.id=r.organization_id
+ rows,err:=tx.Query(r.Context(),`SELECT r.id::text,r.organization_id::text,r.organization_name_snapshot,r.service_type,r.status,r.consent_version,r.consented_at,r.created_at,r.updated_at
+ FROM partners.referrals r
  WHERE r.veteran_id=(SELECT id FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid)
  ORDER BY r.created_at DESC LIMIT 50`,p.UserID,p.TenantID)
  if err!=nil{writeError(w,500,"partner_referral_query_failed");return}
@@ -99,9 +99,9 @@ func(s *Server)createPartnerReferral(w http.ResponseWriter,r *http.Request){
  if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"verified_partner_or_service_not_found");return}
  if err!=nil{writeError(w,500,"partner_directory_unavailable");return}
  var v partnerReferral
- err=tx.QueryRow(r.Context(),`INSERT INTO partners.referrals(veteran_id,tenant_id,organization_id,service_type,status,consent_version,consented_at)
- VALUES($1::uuid,$2::uuid,$3::uuid,$4,'submitted',$5,now())
- RETURNING id::text,organization_id::text,$6,service_type,status,consent_version,consented_at,created_at,updated_at`,
+ err=tx.QueryRow(r.Context(),`INSERT INTO partners.referrals(veteran_id,tenant_id,organization_id,organization_name_snapshot,service_type,status,consent_version,consented_at)
+ VALUES($1::uuid,$2::uuid,$3::uuid,$6,$4,'submitted',$5,now())
+ RETURNING id::text,organization_id::text,organization_name_snapshot,service_type,status,consent_version,consented_at,created_at,updated_at`,
  veteranID,p.TenantID,in.OrganizationID,serviceType,partnerReferralConsentVersion,organizationName).
  Scan(&v.ID,&v.OrganizationID,&v.OrganizationName,&v.ServiceType,&v.Status,&v.ConsentVersion,&v.ConsentedAt,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,403,"partner_referral_create_denied");return}
@@ -128,9 +128,8 @@ func(s *Server)withdrawPartnerReferral(w http.ResponseWriter,r *http.Request){
  if current!="submitted"{writeError(w,409,"partner_referral_transition_not_allowed");return}
  var v partnerReferral
  err=tx.QueryRow(r.Context(),`UPDATE partners.referrals r SET status='withdrawn',updated_at=now()
- FROM partners.organizations o
- WHERE r.id=$1::uuid AND o.id=r.organization_id
- RETURNING r.id::text,r.organization_id::text,o.name,r.service_type,r.status,r.consent_version,r.consented_at,r.created_at,r.updated_at`,id).
+ WHERE r.id=$1::uuid
+ RETURNING r.id::text,r.organization_id::text,r.organization_name_snapshot,r.service_type,r.status,r.consent_version,r.consented_at,r.created_at,r.updated_at`,id).
  Scan(&v.ID,&v.OrganizationID,&v.OrganizationName,&v.ServiceType,&v.Status,&v.ConsentVersion,&v.ConsentedAt,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,500,"partner_referral_update_failed");return}
  if err=s.audit(r.Context(),tx,p,"withdraw","partner_referral",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
