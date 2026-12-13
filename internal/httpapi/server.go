@@ -1,39 +1,103 @@
 package httpapi
 
-import(
- "context";"encoding/json";"errors";"log/slog";"net/http";"strings";"time"
+import (
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "log/slog"
+ "net/http"
+ "strings"
+ "time"
+
  "github.com/google/uuid"
+ "github.com/jackc/pgx/v5"
  "github.com/jackc/pgx/v5/pgxpool"
  "github.com/Vados992/HART-ARCH-001/internal/auth"
+ "github.com/Vados992/HART-ARCH-001/internal/authz"
  "github.com/Vados992/HART-ARCH-001/internal/connectors"
 )
+
+type requestPrincipal struct {
+ Subject string
+ UserID string
+ TenantID string
+ Scopes []string
+ Roles []string
+}
 type principalKey struct{}
-type Server struct{db *pgxpool.Pool;verifier *auth.Introspector;connectors connectors.Registry;logger *slog.Logger;corsOrigin string}
-func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Logger,origin string)http.Handler{
- s:=&Server{db:db,verifier:v,connectors:c,logger:l,corsOrigin:origin};m:=http.NewServeMux()
- m.HandleFunc("GET /healthz",s.health);m.HandleFunc("GET /readyz",s.ready)
- m.Handle("GET /v1/me",s.protect(http.HandlerFunc(s.me)))
- m.Handle("GET /v1/cases",s.protect(http.HandlerFunc(s.listCases)))
- m.Handle("POST /v1/cases",s.protect(http.HandlerFunc(s.createCase)))
- m.Handle("GET /v1/connectors/status",s.protect(http.HandlerFunc(s.connectorStatus)))
+type transactionKey struct{}
+type Server struct { db *pgxpool.Pool; verifier *auth.Introspector; connectors connectors.Registry; logger *slog.Logger; corsOrigin string }
+
+func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Logger,origin string) http.Handler {
+ s:=&Server{db:db,verifier:v,connectors:c,logger:l,corsOrigin:origin}
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /healthz",s.health); m.HandleFunc("GET /readyz",s.ready)
+ m.Handle("GET /v1/me",s.protect("self_access",http.HandlerFunc(s.me)))
+ m.Handle("GET /v1/cases",s.protect("case_management",http.HandlerFunc(s.listCases)))
+ m.Handle("POST /v1/cases",s.protect("case_management",http.HandlerFunc(s.createCase)))
+ m.Handle("GET /v1/connectors/status",s.protect("administration",http.HandlerFunc(s.connectorStatus)))
  return s.cors(m)
 }
-func(s *Server)cors(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){o:=r.Header.Get("Origin");if o!=""&&o==s.corsOrigin{w.Header().Set("Access-Control-Allow-Origin",o);w.Header().Set("Vary","Origin");w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID");w.Header().Set("Access-Control-Allow-Methods","GET, POST, OPTIONS")};if r.Method=="OPTIONS"{w.WriteHeader(204);return};next.ServeHTTP(w,r)})}
-func(s *Server)protect(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){h:=strings.TrimSpace(r.Header.Get("Authorization"));if !strings.HasPrefix(h,"Bearer ")||len(h)<=7{writeError(w,401,"bearer_token_required");return};p,e:=s.verifier.Verify(r.Context(),strings.TrimSpace(strings.TrimPrefix(h,"Bearer ")));if errors.Is(e,auth.ErrUnavailable){writeError(w,503,"identity_provider_not_configured");return};if e!=nil{writeError(w,401,"invalid_access_token");return};next.ServeHTTP(w,r.WithContext(context.WithValue(r.Context(),principalKey{},p)))})}
-func getP(r *http.Request)auth.Principal{p,_:=r.Context().Value(principalKey{}).(auth.Principal);return p}
+
+func(s *Server) cors(next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+ o:=r.Header.Get("Origin")
+ if o!=""&&o==s.corsOrigin { w.Header().Set("Access-Control-Allow-Origin",o); w.Header().Set("Vary","Origin"); w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID"); w.Header().Set("Access-Control-Allow-Methods","GET, POST, OPTIONS") }
+ if r.Method=="OPTIONS" { w.WriteHeader(204); return }; next.ServeHTTP(w,r)
+}) }
+
+type bufferedResponse struct { header http.Header; body []byte; status int }
+func newBufferedResponse()*bufferedResponse{return &bufferedResponse{header:make(http.Header),status:200}}
+func(b *bufferedResponse)Header()http.Header{return b.header}
+func(b *bufferedResponse)WriteHeader(s int){if b.status==200{b.status=s}}
+func(b *bufferedResponse)Write(p []byte)(int,error){b.body=append(b.body,p...);return len(p),nil}
+func flushBuffered(w http.ResponseWriter,b *bufferedResponse){for k,v:=range b.header{for _,x:=range v{w.Header().Add(k,x)}};w.WriteHeader(b.status);_,_=w.Write(b.body)}
+
+func(s *Server) protect(purpose string,next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+ h:=strings.TrimSpace(r.Header.Get("Authorization"))
+ if !strings.HasPrefix(h,"Bearer ")||len(h)<=7 { writeError(w,401,"bearer_token_required"); return }
+ token:=strings.TrimSpace(strings.TrimPrefix(h,"Bearer "))
+ p,err:=s.verifier.Verify(r.Context(),token)
+ if errors.Is(err,auth.ErrUnavailable){writeError(w,503,"identity_provider_not_configured");return}
+ if err!=nil { writeError(w,401,"invalid_access_token");return }
+
+ // Resolve the IdP subject through a pre-provisioned internal identity mapping.
+ // The client cannot choose user_id, tenant_id, purpose, roles or step-up state.
+ var userID,tenantID string
+ err=s.db.QueryRow(r.Context(),`SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`,p.Subject).Scan(&userID,&tenantID)
+ if err!=nil { if errors.Is(err,pgx.ErrNoRows){writeError(w,403,"identity_not_provisioned");return};writeError(w,503,"identity_mapping_unavailable");return }
+ requestID:=strings.TrimSpace(r.Header.Get("X-Request-ID"));if requestID==""||len(requestID)>128{requestID=uuid.NewString()}
+ verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:p.Subject,Purpose:purpose,RequestID:requestID,StepUpAuthenticated:false}
+ tx,err:=authz.BeginScopedTx(r.Context(),s.db,verified);if err!=nil{writeError(w,503,"scoped_transaction_unavailable");return}
+ committed:=false;defer func(){if !committed{_ = tx.Rollback(context.Background())}}()
+ rows,err:=tx.Query(r.Context(),`SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) ORDER BY r.code`,userID,tenantID)
+ if err!=nil{writeError(w,503,"role_resolution_failed");return}
+ roles:=[]string{};for rows.Next(){var role string;if err=rows.Scan(&role);err!=nil{rows.Close();writeError(w,503,"role_resolution_failed");return};roles=append(roles,role)}
+ err=rows.Err();rows.Close();if err!=nil{writeError(w,503,"role_resolution_failed");return}
+ principal:=requestPrincipal{Subject:p.Subject,UserID:userID,TenantID:tenantID,Scopes:p.Scopes,Roles:roles}
+ ctx:=context.WithValue(r.Context(),principalKey{},principal);ctx=context.WithValue(ctx,transactionKey{},tx)
+ recorder:=newBufferedResponse();next.ServeHTTP(recorder,r.WithContext(ctx))
+ if err=tx.Commit(r.Context());err!=nil{writeError(w,500,"transaction_commit_failed");return}
+ committed=true;flushBuffered(w,recorder)
+}) }
+
+func getP(r *http.Request)requestPrincipal{p,_:=r.Context().Value(principalKey{}).(requestPrincipal);return p}
+func getTx(r *http.Request)pgx.Tx{tx,_:=r.Context().Value(transactionKey{}).(pgx.Tx);return tx}
 func(s *Server)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,200,map[string]string{"status":"ok","service":"hart-api"})}
 func(s *Server)ready(w http.ResponseWriter,r *http.Request){c,x:=context.WithTimeout(r.Context(),2*time.Second);defer x();if e:=s.db.Ping(c);e!=nil{writeError(w,503,"database_unavailable");return};writeJSON(w,200,map[string]string{"status":"ready"})}
-func(s *Server)ensureUser(c context.Context,sub string)error{_,e:=s.db.Exec(c,`INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT(subject) DO NOTHING`,sub);return e}
-func(s *Server)roles(c context.Context,sub string)([]string,error){rows,e:=s.db.Query(c,`SELECT role FROM hart_user_roles WHERE subject=$1 ORDER BY role`,sub);if e!=nil{return nil,e};defer rows.Close();out:=[]string{};for rows.Next(){var v string;if e:=rows.Scan(&v);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()}
-func(s *Server)audit(c context.Context,p auth.Principal,action,kind,id,requestID string)error{_,e:=s.db.Exec(c,`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id) VALUES($1,$2,$3,$4,$5)`,p.Subject,action,kind,id,requestID);return e}
-func(s *Server)me(w http.ResponseWriter,r *http.Request){p:=getP(r);if e:=s.ensureUser(r.Context(),p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};roles,e:=s.roles(r.Context(),p.Subject);if e!=nil{writeError(w,500,"role_lookup_failed");return};if e=s.audit(r.Context(),p,"read","identity",p.Subject,r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"subject":p.Subject,"roles":roles,"scopes":p.Scopes})}
+func(s *Server)ensureUser(c context.Context,tx pgx.Tx,sub string)error{_,e:=tx.Exec(c,`INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT(subject) DO NOTHING`,sub);return e}
+func(s *Server)audit(c context.Context,tx pgx.Tx,p requestPrincipal,action,kind,id,requestID string)error{_,e:=tx.Exec(c,`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id) VALUES($1,$2,$3,$4,$5)`,p.Subject,action,kind,id,requestID);return e}
+func(s *Server)me(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};if e:=s.audit(r.Context(),tx,p,"read","identity",p.Subject,r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"subject":p.Subject,"user_id":p.UserID,"tenant_id":p.TenantID,"roles":p.Roles,"scopes":p.Scopes})}
+
 type caseInput struct{Title string `json:"title"`;Description string `json:"description"`;Category string `json:"category"`}
 type caseItem struct{ID string `json:"id"`;Title string `json:"title"`;Description string `json:"description"`;Category string `json:"category"`;Status string `json:"status"`;CreatedBy string `json:"created_by"`;AssignedTo *string `json:"assigned_to"`;CreatedAt time.Time `json:"created_at"`;UpdatedAt time.Time `json:"updated_at"`}
 const columns=`id::text,title,description,category,status,created_by,assigned_to,created_at,updated_at`
-func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);if e:=s.ensureUser(r.Context(),p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};roles,e:=s.roles(r.Context(),p.Subject);if e!=nil{writeError(w,500,"role_lookup_failed");return};q:=`SELECT `+columns+` FROM support_cases WHERE created_by=$1 OR assigned_to=$1 ORDER BY updated_at DESC LIMIT 500`;args:=[]any{p.Subject};if hasRole(roles,"coordinator","admin","auditor"){q=`SELECT `+columns+` FROM support_cases ORDER BY updated_at DESC LIMIT 500`;args=nil};rows,e:=s.db.Query(r.Context(),q,args...);if e!=nil{writeError(w,500,"case_query_failed");return};defer rows.Close();items:=[]caseItem{};for rows.Next(){var v caseItem;if e:=rows.Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt);e!=nil{writeError(w,500,"case_scan_failed");return};items=append(items,v)};if e=rows.Err();e!=nil{writeError(w,500,"case_query_failed");return};if e=s.audit(r.Context(),p,"list","support_case","",r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":items})}
-func(s *Server)createCase(w http.ResponseWriter,r *http.Request){p:=getP(r);if e:=s.ensureUser(r.Context(),p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};r.Body=http.MaxBytesReader(w,r.Body,16<<10);var in caseInput;d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(&in);e!=nil{writeError(w,400,"invalid_json");return};in.Title=strings.TrimSpace(in.Title);in.Description=strings.TrimSpace(in.Description);in.Category=strings.TrimSpace(in.Category);if len(in.Title)<3||len(in.Title)>180||len(in.Description)>5000||!validCategory(in.Category){writeError(w,400,"validation_failed");return};id:=uuid.New();tx,e:=s.db.Begin(r.Context());if e!=nil{writeError(w,500,"transaction_failed");return};defer tx.Rollback(r.Context());var v caseItem;e=tx.QueryRow(r.Context(),`INSERT INTO support_cases(id,title,description,category,created_by) VALUES($1,$2,$3,$4,$5) RETURNING `+columns,id,in.Title,in.Description,in.Category,p.Subject).Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt);if e!=nil{writeError(w,500,"case_create_failed");return};_,e=tx.Exec(r.Context(),`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id) VALUES($1,'create','support_case',$2,$3)`,p.Subject,v.ID,r.Header.Get("X-Request-ID"));if e!=nil{writeError(w,500,"audit_write_failed");return};if e=tx.Commit(r.Context());e!=nil{writeError(w,500,"transaction_commit_failed");return};writeJSON(w,201,v)}
-func(s *Server)connectorStatus(w http.ResponseWriter,r *http.Request){p:=getP(r);if e:=s.ensureUser(r.Context(),p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};roles,e:=s.roles(r.Context(),p.Subject);if e!=nil{writeError(w,500,"role_lookup_failed");return};if !hasRole(roles,"admin","auditor"){writeError(w,403,"forbidden");return};if e=s.audit(r.Context(),p,"read","connector_status","",r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":s.connectors.Status(),"note":"Configuration only; provider access is not verified."})}
+func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};rows,e:=tx.Query(r.Context(),`SELECT `+columns+` FROM support_cases ORDER BY updated_at DESC LIMIT 500`);if e!=nil{writeError(w,500,"case_query_failed");return};defer rows.Close();items:=[]caseItem{};for rows.Next(){var v caseItem;if e:=rows.Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt);e!=nil{writeError(w,500,"case_scan_failed");return};items=append(items,v)};if e=rows.Err();e!=nil{writeError(w,500,"case_query_failed");return};if e=s.audit(r.Context(),tx,p,"list","support_case","",r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":items})}
+func(s *Server)createCase(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};r.Body=http.MaxBytesReader(w,r.Body,16<<10);var in caseInput;d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(&in);e!=nil{writeError(w,400,"invalid_json");return};in.Title=strings.TrimSpace(in.Title);in.Description=strings.TrimSpace(in.Description);in.Category=strings.TrimSpace(in.Category);if len(in.Title)<3||len(in.Title)>180||len(in.Description)>5000||!validCategory(in.Category){writeError(w,400,"validation_failed");return};id:=uuid.New();var v caseItem;e:=tx.QueryRow(r.Context(),`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1,$2,$3,$4,$5,$6::uuid) RETURNING `+columns,id,in.Title,in.Description,in.Category,p.Subject,p.TenantID).Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt);if e!=nil{writeError(w,403,"case_create_denied");return};if e=s.audit(r.Context(),tx,p,"create","support_case",v.ID,r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,201,v)}
+func(s *Server)connectorStatus(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if !hasRole(p.Roles,"admin","auditor"){writeError(w,403,"forbidden");return};if e:=s.audit(r.Context(),tx,p,"read","connector_status","",r.Header.Get("X-Request-ID"));e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":s.connectors.Status(),"note":"Configuration only; provider access is not verified."})}
 func hasRole(roles []string,wanted ...string)bool{for _,r:=range roles{for _,w:=range wanted{if r==w{return true}}};return false}
 func validCategory(v string)bool{switch v{case "social","legal","employment","recovery","navigation","other":return true};return false}
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func writeError(w http.ResponseWriter,status int,code string){writeJSON(w,status,map[string]string{"error":code})}
+
+var _ = fmt.Sprintf
