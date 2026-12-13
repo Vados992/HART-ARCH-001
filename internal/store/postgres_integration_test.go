@@ -77,7 +77,6 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  if visible!=1{t.Fatalf("cross-tenant row visible: expected 1, got %d",visible)}
  if err:=tx.QueryRow(ctx,`SELECT count(*) FROM veteran.profiles`).Scan(&visible);err!=nil{t.Fatal(err)}
  if visible!=1{t.Fatalf("owner should see exactly one profile, got %d",visible)}
- if err:=tx.Commit(ctx);err!=nil{t.Fatal(err)}
  otherTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userB,TenantID:tenantB,ExternalSubject:subjectB,Purpose:"self_access",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if err:=otherTx.QueryRow(ctx,`SELECT count(*) FROM veteran.profiles`).Scan(&visible);err!=nil{t.Fatal(err)}
