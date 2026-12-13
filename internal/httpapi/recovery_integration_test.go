@@ -87,4 +87,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if withdrawn.Code!=http.StatusOK{t.Fatalf("social application withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
  repeatedWithdrawal:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"recovery-token-a",`{"status":"withdrawn"}`)
  if repeatedWithdrawal.Code!=http.StatusConflict{t.Fatalf("repeated withdrawal should be rejected: %d %s",repeatedWithdrawal.Code,repeatedWithdrawal.Body.String())}
+
+ opportunities:=call(http.MethodGet,"/v1/employment/opportunities","recovery-token-a","")
+ if opportunities.Code!=http.StatusOK||!strings.Contains(opportunities.Body.String(),"Read-only opportunity discovery"){t.Fatalf("employment directory access failed: %d %s",opportunities.Code,opportunities.Body.String())}
 }
