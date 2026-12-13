@@ -44,6 +44,8 @@ func NewGateway(cfg ProviderConfig)(*Gateway,error){
  // Provider redirects are never followed: a redirect could otherwise turn a trusted
  // connector request into an unreviewed destination or credential-forwarding path.
  client.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
+ // Treat BaseURL as a directory prefix, whether or not its configured path ends in '/'.
+ if !strings.HasSuffix(base.Path,"/"){base.Path+="/"}
  return &Gateway{cfg:cfg,base:base,tokenURL:token,client:client},nil
 }
 
