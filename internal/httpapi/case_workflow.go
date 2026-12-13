@@ -85,7 +85,7 @@ func(s *Server)assignCase(w http.ResponseWriter,r *http.Request){
  VALUES($1::uuid,$2::uuid,$3::uuid,$4,true,now(),NULL)
  ON CONFLICT(veteran_id,user_id,relationship) DO UPDATE SET active=true,valid_from=now(),valid_until=NULL`,veteranID,in.UserID,p.TenantID,in.Relationship);err!=nil{writeError(w,500,"veteran_assignment_write_failed");return}
 
- if _,err:=tx.Exec(r.Context(),`UPDATE support_cases SET assigned_to=$2,status=CASE WHEN status='open' THEN 'in_progress' ELSE status END,updated_at=now()
+ if _,err:=tx.Exec(r.Context(),`UPDATE support_cases SET assigned_to=$2,status=CASE WHEN status='open' THEN 'in_progress' ELSE status END
  WHERE id=$1::uuid AND tenant_id=$3::uuid`,id,assigneeSubject,p.TenantID);err!=nil{writeError(w,500,"case_assignment_update_failed");return}
  if err:=s.audit(r.Context(),tx,p,"assign","support_case",id,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
  writeJSON(w,200,caseAssignmentResult{CaseID:id,UserID:in.UserID,Relationship:in.Relationship,AssignedAt:time.Now().UTC()})
@@ -114,7 +114,7 @@ func(s *Server)updateCaseStatus(w http.ResponseWriter,r *http.Request){
  allowed:=false
  if owner&&!coordinator{allowed=in.Status=="closed"&&(v.Status=="open"||v.Status=="waiting"||v.Status=="resolved")}else{allowed=validCaseStatusTransition(v.Status,in.Status)}
  if !allowed{writeError(w,409,"case_status_transition_not_allowed");return}
- err=tx.QueryRow(r.Context(),`UPDATE support_cases SET status=$2,updated_at=now()
+ err=tx.QueryRow(r.Context(),`UPDATE support_cases SET status=$2
  WHERE id=$1::uuid RETURNING `+columns,id,in.Status).Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt,&v.TenantID)
  if err!=nil{writeError(w,500,"case_status_update_failed");return}
  if err=s.audit(r.Context(),tx,p,"update_status","support_case",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
