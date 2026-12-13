@@ -43,13 +43,13 @@ func(s *Server)assignCase(w http.ResponseWriter,r *http.Request){
  in.Relationship=strings.TrimSpace(in.Relationship)
  requiredRole,ok:=assignmentRole[in.Relationship]
  if !ok{writeError(w,400,"assignment_relationship_invalid");return}
- if (in.Relationship=="social_support" && category!="social" && category!="navigation") || (in.Relationship=="legal_assistance" && category!="legal") || (in.Relationship=="employment_support" && category!="employment") {writeError(w,409,"assignment_relationship_category_mismatch");return}
  if _,err:=uuid.Parse(in.UserID);err!=nil{writeError(w,400,"assignee_id_invalid");return}
 
  var createdBy,category string
  err:=tx.QueryRow(r.Context(),`SELECT created_by,category FROM support_cases WHERE id=$1::uuid AND tenant_id=$2::uuid FOR UPDATE`,id,p.TenantID).Scan(&createdBy,&category)
  if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"case_not_found");return}
  if err!=nil{writeError(w,500,"case_query_failed");return}
+ if (in.Relationship=="social_support" && category!="social" && category!="navigation") || (in.Relationship=="legal_assistance" && category!="legal") || (in.Relationship=="employment_support" && category!="employment") {writeError(w,409,"assignment_relationship_category_mismatch");return}
 
  var veteranID string
  err=tx.QueryRow(r.Context(),`SELECT v.id::text
