@@ -11,7 +11,8 @@ The following engineering slices have been committed to this branch. The current
 - **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
 - **HART-CASE:** authenticated support request list/create endpoints with tenant isolation and assignment-aware access checks. Full case assignment, escalation, SLA and closure workflows are not complete.
 - **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
-- **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed below a cohort size of five. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
+- **HART-SOCIAL:** authenticated self-service application list/create/withdraw workflow using an allowlisted service catalogue, tenant RLS and audit events. Staff review and assignment workflows are not complete.
+- **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed unless at least five distinct veterans contribute to a group. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
 - **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
 - **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
 - **Native mobile foundation:** Expo/React Native client with OIDC Authorization Code + PKCE, secure token storage, profile workspace and basic support-case flow. TypeScript validation runs in CI.
@@ -37,7 +38,8 @@ Every route above is registered through the verified middleware and uses the sco
 
 - **HART-ID:** production identity-provider configuration, identity proofing, MFA/step-up assurance mapping, lifecycle/revocation synchronization and trusted provisioning automation.
 - **HART-MED and HART-PSY:** no clinical or psychological API workflows are exposed. The RLS foundation exists, but encryption/key management, treatment relationship verification, clinician governance, step-up claims, audit review and complete database-level denial tests remain prerequisites.
-- **HART-SOCIAL and HART-LEGAL:** underlying tables and policy foundations exist, but application intake, case assignment, evidence/document handling, workflow states, notifications and closure workflows are not complete.
+- **HART-SOCIAL:** veteran self-service application intake/list/withdrawal is implemented. Staff assignment, review, evidence/document handling, notifications, approval/rejection and closure workflows remain incomplete.
+- **HART-LEGAL:** underlying table and RLS foundation exist, but legal intake, assignment, evidence/document handling, workflow states, notifications and closure workflows are not implemented.
 - **HART-WORK:** opportunity schema exists; employer onboarding, candidate matching, consent, applications and outcome workflows are not implemented.
 - **HART-PARTNERS:** verified directory read is available; partner onboarding, credential verification, agreements, referrals, status lifecycle and external partner portal are not complete.
 - **HART-CASE:** assignment lifecycle, coordinator queues, escalation, SLA timers, notifications, reassignment, closure and appeal workflows remain outstanding.
@@ -46,7 +48,7 @@ Every route above is registered through the verified middleware and uses the sco
 - **HART-AI:** no model-backed AI inference service is deployed. Model selection, approved hosting, prompt/data minimization, retrieval citations, evaluation, monitoring, human review and model-risk governance remain outstanding.
 - **Integrations:** no Diia, ЄДРВВ, ЕСОЗ, НСЗУ or other official production connector is connected. Each requires current official specifications, legal basis, agreements, sandbox credentials and authority approval. The generic gateway is not a substitute for provider-specific adapters and contract tests.
 - **Mobile:** coordinator/admin workflows, offline-safe design, push notifications, localization, accessibility review, biometric step-up, device security tests, app signing and store release are outstanding.
-- **Production infrastructure:** no production Kubernetes deployment, ingress/TLS policy, managed secrets, KMS/HSM, immutable external audit sink, tested backup restore/PITR, monitoring/alerting, disaster recovery exercise, load test or independent penetration test has been completed.
+- **Production infrastructure:** Kubernetes Deployment/Service/Ingress/migration Job/HPA/PDB/NetworkPolicy manifests and a CI render check now exist, but no cluster deployment has been performed. External egress restrictions, managed secrets, KMS/HSM, immutable external audit sink, tested backup restore/PITR, monitoring/alerting, disaster recovery exercise, load test and independent penetration test remain outstanding.
 
 ## Security and operational boundary
 
