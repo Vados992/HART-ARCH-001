@@ -1,0 +1,3 @@
+# HART-AI safety boundary
+Permitted: service navigation over approved public content, OCR with human confirmation, plain-language explanation, translation and coordinator-approved referral drafts.
+Prohibited: diagnosis, treatment recommendations, suicide-risk disposition, benefit eligibility decisions, veteran status verification, autonomous referral/denial, psychological profiling and case closure. Every output is labelled, traceable to approved source material, editable and human-confirmed. Never send clinical or psychological records to third-party model providers. Keep disabled until DPIA, vendor review, data-processing terms and red-team evaluation are approved.
