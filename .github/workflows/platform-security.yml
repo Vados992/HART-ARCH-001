@@ -101,4 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scan repository for secrets
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --no-git --redact --verbose
+        run: docker run --rm -v "$PWD:/repo" -v "$RUNNER_TEMP:/out" zricethezav/gitleaks:latest detect --source=/repo --no-git --redact --report-format json --report-path /out/gitleaks-report.json
+          if [ -s "$RUNNER_TEMP/gitleaks-report.json" ]; then
+            jq -r '.[] | "\(.File):\(.StartLine) rule=\(.RuleID) fingerprint=\(.Fingerprint)"' "$RUNNER_TEMP/gitleaks-report.json"
+          fi
