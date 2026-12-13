@@ -107,7 +107,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scan repository for secrets
         run: |
+          set +e
           docker run --rm -v "$PWD:/repo" -v "$RUNNER_TEMP:/out" zricethezav/gitleaks:latest detect --source=/repo --no-git --redact --report-format json --report-path /out/gitleaks-report.json
+          scan_status=$?
+          set -e
           if [ -s "$RUNNER_TEMP/gitleaks-report.json" ]; then
             jq -r '.[] | "\(.File):\(.StartLine) rule=\(.RuleID) fingerprint=\(.Fingerprint)"' "$RUNNER_TEMP/gitleaks-report.json"
           fi
+          exit "$scan_status"
