@@ -8,8 +8,8 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import {
   hartApi, Me, SupportCase, RecoveryPlan, SocialApplication,
-  LegalMatter, EmploymentOpportunity, PartnerOrganization,
-  PartnerReferral, PartnerReferralConsent
+  LegalMatter, EmploymentOpportunity, EmploymentApplication, EmploymentConsent,
+  PartnerOrganization, PartnerReferral, PartnerReferralConsent
 } from "./src/api";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -59,6 +59,10 @@ export default function App() {
   const [legalMatters, setLegalMatters] = useState<LegalMatter[]>([]);
   const [assignedLegalMatters, setAssignedLegalMatters] = useState<LegalMatter[]>([]);
   const [opportunities, setOpportunities] = useState<EmploymentOpportunity[]>([]);
+  const [employmentApplications, setEmploymentApplications] = useState<EmploymentApplication[]>([]);
+  const [employmentConsent, setEmploymentConsent] = useState<EmploymentConsent | null>(null);
+  const [selectedOpportunityID, setSelectedOpportunityID] = useState("");
+  const [acceptedEmploymentConsent, setAcceptedEmploymentConsent] = useState(false);
   const [partnerOrganizations, setPartnerOrganizations] = useState<PartnerOrganization[]>([]);
   const [partnerReferrals, setPartnerReferrals] = useState<PartnerReferral[]>([]);
   const [referralConsent, setReferralConsent] = useState<PartnerReferralConsent | null>(null);
@@ -102,11 +106,13 @@ export default function App() {
       }
 
       if (me.roles.includes("veteran")) {
-        const [recoveryRows, socialRows, legalRows, opportunityRows, consent, organizations, referrals] = await Promise.all([
+        const [recoveryRows, socialRows, legalRows, opportunityRows, employmentConsentText, employmentRows, consent, organizations, referrals] = await Promise.all([
           hartApi.recoveryPlans(accessToken),
           hartApi.socialApplications(accessToken),
           hartApi.legalMatters(accessToken),
           hartApi.employmentOpportunities(accessToken),
+          hartApi.employmentConsent(accessToken),
+          hartApi.employmentApplications(accessToken),
           hartApi.partnerReferralConsent(accessToken),
           hartApi.partnerOrganizations(accessToken),
           hartApi.partnerReferrals(accessToken)
@@ -115,6 +121,8 @@ export default function App() {
         setSocialApplications(socialRows);
         setLegalMatters(legalRows);
         setOpportunities(opportunityRows);
+        setEmploymentConsent(employmentConsentText);
+        setEmploymentApplications(employmentRows);
         setReferralConsent(consent);
         setPartnerOrganizations(organizations);
         setPartnerReferrals(referrals);
@@ -124,6 +132,10 @@ export default function App() {
         setLegalMatters([]);
         setAssignedLegalMatters([]);
         setOpportunities([]);
+        setEmploymentApplications([]);
+        setEmploymentConsent(null);
+        setSelectedOpportunityID("");
+        setAcceptedEmploymentConsent(false);
         setPartnerOrganizations([]);
         setPartnerReferrals([]);
         setReferralConsent(null);
@@ -153,6 +165,16 @@ export default function App() {
   useEffect(() => {
     if (token) void loadWorkspace(token);
   }, [token, loadWorkspace]);
+
+  useEffect(() => {
+    if (opportunities.length === 0) {
+      setSelectedOpportunityID("");
+      return;
+    }
+    if (!opportunities.some(item => item.id === selectedOpportunityID)) {
+      setSelectedOpportunityID(opportunities[0].id);
+    }
+  }, [opportunities, selectedOpportunityID]);
 
   useEffect(() => {
     if (partnerOrganizations.length === 0) {
@@ -226,6 +248,21 @@ export default function App() {
     await runAction(() => hartApi.createRecoveryPlan(token!, selectedGoals), "Recovery plan created.");
   };
 
+  const createEmploymentApplication = async () => {
+    if (!token || !selectedOpportunityID || !employmentConsent || !acceptedEmploymentConsent) {
+      Alert.alert("Employment application", "Select an active opportunity and accept the current consent statement.");
+      return;
+    }
+    await runAction(async () => {
+      await hartApi.createEmploymentApplication(token, {
+        opportunity_id: selectedOpportunityID,
+        consent_version: employmentConsent.version,
+        accepted: true
+      });
+      setAcceptedEmploymentConsent(false);
+    }, "Employment interest recorded inside HART. It has not been sent to the employer.");
+  };
+
   const createPartnerReferral = async () => {
     if (!token || !selectedOrganizationID || !selectedServiceType || !referralConsent || !acceptedConsent) {
       Alert.alert("Partner referral", "Select a verified organization and service, then accept the current consent statement.");
@@ -259,6 +296,10 @@ export default function App() {
     setLegalMatters([]);
     setAssignedLegalMatters([]);
     setOpportunities([]);
+    setEmploymentApplications([]);
+    setEmploymentConsent(null);
+    setSelectedOpportunityID("");
+    setAcceptedEmploymentConsent(false);
     setPartnerOrganizations([]);
     setPartnerReferrals([]);
     setReferralConsent(null);
@@ -456,13 +497,34 @@ export default function App() {
 
         <View style={styles.card}>
           <Text style={styles.section}>Employment opportunities</Text>
+          <Text style={styles.body}>Applications are recorded inside HART only. They are not sent to employers in this release.</Text>
           {opportunities.length === 0 ? <Text style={styles.body}>No published opportunities are currently available.</Text> : opportunities.map(item =>
             <View key={item.id} style={styles.caseRow}>
-              <Text style={styles.caseTitle}>{item.title}</Text>
+              <Button title={`${selectedOpportunityID === item.id ? "Selected: " : "Select: "}${item.title}`} onPress={() => {
+                setSelectedOpportunityID(item.id);
+                setAcceptedEmploymentConsent(false);
+              }} disabled={loading} />
               <Text style={styles.body}>{item.description}</Text>
             </View>
           )}
-          <Text style={styles.caption}>This release supports discovery only. Applications and candidate matching are not available.</Text>
+          {employmentConsent ? <>
+            <Text style={styles.body}>{employmentConsent.text}</Text>
+            <Text style={styles.caption}>{employmentConsent.disclosure}</Text>
+            <View style={styles.row}>
+              <Switch value={acceptedEmploymentConsent} onValueChange={setAcceptedEmploymentConsent} disabled={loading} />
+              <Text style={styles.body}>I accept the current employment consent statement.</Text>
+            </View>
+            <Button title="Record internal application" onPress={createEmploymentApplication} disabled={loading || !selectedOpportunityID || !acceptedEmploymentConsent} />
+          </> : null}
+          <Text style={styles.section}>My employment applications</Text>
+          {employmentApplications.length === 0 ? <Text style={styles.body}>No employment applications have been recorded.</Text> : employmentApplications.map(application =>
+            <View key={application.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{application.opportunity_title}</Text>
+              <Text style={styles.body}>{application.status}</Text>
+              {application.status === "submitted" ? <Button title="Withdraw application" onPress={() => runAction(() => hartApi.withdrawEmploymentApplication(token, application.id))} disabled={loading} /> : null}
+            </View>
+          )}
+          <Text style={styles.caption}>Employer-side review, matching and external delivery are not implemented.</Text>
         </View>
       </> : null}
 
