@@ -172,7 +172,31 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if repeatedWithdrawal.Code!=http.StatusConflict{t.Fatalf("repeated withdrawal should be rejected: %d %s",repeatedWithdrawal.Code,repeatedWithdrawal.Body.String())}
 
  opportunities:=call(http.MethodGet,"/v1/employment/opportunities","fixture-a","")
- if opportunities.Code!=http.StatusOK||!strings.Contains(opportunities.Body.String(),"Read-only opportunity discovery"){t.Fatalf("employment directory access failed: %d %s",opportunities.Code,opportunities.Body.String())}
+ if opportunities.Code!=http.StatusOK||!strings.Contains(opportunities.Body.String(),"Community Outreach Coordinator")||strings.Contains(opportunities.Body.String(),"Draft Opportunity"){t.Fatalf("employment directory should expose only active opportunities: %d %s",opportunities.Code,opportunities.Body.String())}
+ employmentConsent:=call(http.MethodGet,"/v1/employment/consent","fixture-a","")
+ if employmentConsent.Code!=http.StatusOK||!strings.Contains(employmentConsent.Body.String(),"not sent to the employer"){t.Fatalf("employment consent disclosure missing: %d %s",employmentConsent.Code,employmentConsent.Body.String())}
+ noEmploymentConsent:=call(http.MethodPost,"/v1/employment/applications","fixture-a",`{"opportunity_id":"`+opportunityID+`","consent_version":"1.0","accepted":false}`)
+ if noEmploymentConsent.Code!=http.StatusBadRequest{t.Fatalf("employment application without consent should fail: %d %s",noEmploymentConsent.Code,noEmploymentConsent.Body.String())}
+ inactiveEmployment:=call(http.MethodPost,"/v1/employment/applications","fixture-a",`{"opportunity_id":"`+draftOpportunityID+`","consent_version":"1.0","accepted":true}`)
+ if inactiveEmployment.Code!=http.StatusNotFound{t.Fatalf("draft opportunity must not accept applications: %d %s",inactiveEmployment.Code,inactiveEmployment.Body.String())}
+ employmentCreated:=call(http.MethodPost,"/v1/employment/applications","fixture-a",`{"opportunity_id":"`+opportunityID+`","consent_version":"1.0","accepted":true}`)
+ if employmentCreated.Code!=http.StatusCreated||!strings.Contains(employmentCreated.Body.String(),`"external_delivery":false`){t.Fatalf("employment application create failed: %d %s",employmentCreated.Code,employmentCreated.Body.String())}
+ var employmentEnvelope struct{Application employmentApplication `json:"application"`}
+ if err:=json.Unmarshal(employmentCreated.Body.Bytes(),&employmentEnvelope);err!=nil{t.Fatal(err)}
+ employmentApp:=employmentEnvelope.Application
+ if employmentApp.ID==""||employmentApp.Status!="submitted"||employmentApp.OpportunityTitle!="Community Outreach Coordinator"{t.Fatalf("unexpected employment application: %+v",employmentApp)}
+ employmentList:=call(http.MethodGet,"/v1/employment/applications","fixture-a","")
+ if employmentList.Code!=http.StatusOK||!strings.Contains(employmentList.Body.String(),employmentApp.ID){t.Fatalf("employment application list failed: %d %s",employmentList.Code,employmentList.Body.String())}
+ crossTenantEmployment:=call(http.MethodGet,"/v1/employment/applications","fixture-b","")
+ if crossTenantEmployment.Code!=http.StatusOK||strings.Contains(crossTenantEmployment.Body.String(),employmentApp.ID){t.Fatalf("cross-tenant employment application leaked: %d %s",crossTenantEmployment.Code,crossTenantEmployment.Body.String())}
+ delistOpportunityTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:publisherUser,TenantID:a.tenant,ExternalSubject:publisherSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=delistOpportunityTx.Exec(ctx,`UPDATE employment.opportunities SET active=false WHERE id=$1::uuid`,opportunityID);err!=nil{_ = delistOpportunityTx.Rollback(ctx);t.Fatal(err)}
+ if err:=delistOpportunityTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ employmentWithdrawn:=call(http.MethodPatch,"/v1/employment/applications/"+employmentApp.ID,"fixture-a",`{"status":"withdrawn"}`)
+ if employmentWithdrawn.Code!=http.StatusOK{t.Fatalf("employment application withdrawal failed after delisting: %d %s",employmentWithdrawn.Code,employmentWithdrawn.Body.String())}
+ employmentWithdrawnAgain:=call(http.MethodPatch,"/v1/employment/applications/"+employmentApp.ID,"fixture-a",`{"status":"withdrawn"}`)
+ if employmentWithdrawnAgain.Code!=http.StatusConflict{t.Fatalf("repeated employment withdrawal should fail: %d %s",employmentWithdrawnAgain.Code,employmentWithdrawnAgain.Body.String())}
 
  legalCreated:=call(http.MethodPost,"/v1/legal/matters","fixture-a",`{"matter_code":"benefits_appeal"}`)
  if legalCreated.Code!=http.StatusCreated{t.Fatalf("legal matter create failed: %d %s",legalCreated.Code,legalCreated.Body.String())}
