@@ -18,6 +18,7 @@ type VerifiedContext struct {
 	TenantID string
 	ExternalSubject string
 	Purpose string
+	Action string
 	RequestID string
 	StepUpAuthenticated bool
 }
@@ -31,6 +32,13 @@ func (v VerifiedContext) Validate() error {
 	if strings.TrimSpace(v.RequestID)=="" || len(v.RequestID)>128 { return ErrInvalidVerifiedContext }
 	switch v.Purpose {
 	case "self_access", "care_delivery", "psychological_support", "case_management", "social_support", "legal_assistance", "employment_support", "administration":
+	default:
+		return ErrInvalidVerifiedContext
+	}
+	action:=v.Action
+	if action=="" { action="request" }
+	switch action {
+	case "request","assign_legal_matter","aggregate_support_cases":
 		return nil
 	default:
 		return ErrInvalidVerifiedContext
@@ -50,8 +58,9 @@ func BeginScopedTx(ctx context.Context, pool *pgxpool.Pool, v VerifiedContext) (
 		set_config('app.purpose', $3, true),
 		set_config('app.request_id', $4, true),
 		set_config('app.step_up', $5, true),
-		set_config('app.subject', $6, true)`,
-		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated), v.ExternalSubject)
+		set_config('app.subject', $6, true),
+		set_config('app.action', $7, true)`,
+		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated), v.ExternalSubject, func() string { if v.Action=="" { return "request" }; return v.Action }())
 	if err != nil { _ = tx.Rollback(ctx); return nil, err }
 	return tx, nil
 }
