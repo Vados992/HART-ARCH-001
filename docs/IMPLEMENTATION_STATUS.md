@@ -44,6 +44,10 @@ The following engineering slices have been committed to this branch. The latest 
 - GET /v1/legal/matters
 - POST /v1/legal/matters
 - GET /v1/legal/assigned
+- POST /v1/legal/matters/{id}/assign
+- PATCH /v1/legal/matters/{id}
+- POST /v1/legal/matters
+- GET /v1/legal/assigned
 - PATCH /v1/legal/matters/{id}
 - GET /v1/connectors/status
 
