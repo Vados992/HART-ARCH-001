@@ -55,6 +55,7 @@ export default function App() {
   const [cases, setCases] = useState<SupportCase[]>([]);
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
   const [socialApplications, setSocialApplications] = useState<SocialApplication[]>([]);
+  const [assignedSocialApplications, setAssignedSocialApplications] = useState<SocialApplication[]>([]);
   const [legalMatters, setLegalMatters] = useState<LegalMatter[]>([]);
   const [opportunities, setOpportunities] = useState<EmploymentOpportunity[]>([]);
   const [partnerOrganizations, setPartnerOrganizations] = useState<PartnerOrganization[]>([]);
@@ -85,6 +86,11 @@ export default function App() {
       const rows = await hartApi.cases(accessToken);
       setProfile(me);
       setCases(rows);
+      if (me.roles.includes("social_worker")) {
+        setAssignedSocialApplications(await hartApi.assignedSocialApplications(accessToken));
+      } else {
+        setAssignedSocialApplications([]);
+      }
 
       if (me.roles.includes("veteran")) {
         const [recoveryRows, socialRows, legalRows, opportunityRows, consent, organizations, referrals] = await Promise.all([
@@ -239,6 +245,7 @@ export default function App() {
     setCases([]);
     setPlans([]);
     setSocialApplications([]);
+    setAssignedSocialApplications([]);
     setLegalMatters([]);
     setOpportunities([]);
     setPartnerOrganizations([]);
@@ -291,6 +298,24 @@ export default function App() {
         <Text style={styles.caption}>Do not enter medical or psychological records in this general support request.</Text>
         <Button title="Submit support request" onPress={createCase} disabled={loading} />
       </View>
+
+      {profile?.roles.includes("social_worker") ? <View style={styles.card}>
+        <Text style={styles.section}>Assigned social support queue</Text>
+        {assignedSocialApplications.length === 0 ? <Text style={styles.body}>No assigned applications.</Text> : assignedSocialApplications.map(application =>
+          <View key={application.id} style={styles.caseRow}>
+            <Text style={styles.caseTitle}>{socialServiceLabels[application.service_code] ?? application.service_code}</Text>
+            <Text style={styles.body}>{application.status}</Text>
+            {application.status === "submitted" ? <>
+              <Button title="Start review" onPress={() => runAction(() => hartApi.updateSocialApplicationStatus(token, application.id, "under_review"))} disabled={loading} />
+              <Button title="Request information" onPress={() => runAction(() => hartApi.updateSocialApplicationStatus(token, application.id, "awaiting_information"))} disabled={loading} />
+            </> : null}
+            {application.status === "under_review" || application.status === "awaiting_information" ? <>
+              <Button title="Approve" onPress={() => runAction(() => hartApi.updateSocialApplicationStatus(token, application.id, "approved"))} disabled={loading} />
+              <Button title="Reject" onPress={() => runAction(() => hartApi.updateSocialApplicationStatus(token, application.id, "rejected"))} disabled={loading} />
+            </> : null}
+          </View>
+        )}
+      </View> : null}
 
       {isVeteran ? <>
         <View style={styles.card}>
