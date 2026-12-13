@@ -18,7 +18,12 @@ var ErrUnauthorized=errors.New("invalid or inactive access token")
 
 type Principal struct{Subject string;Scopes []string}
 type Introspector struct{endpoint,clientID,clientSecret,issuer,audience string;client *http.Client}
-func NewIntrospector(c config.Config,client *http.Client)*Introspector{return &Introspector{c.IntrospectionURL,c.OAuthClientID,c.OAuthClientSecret,c.ExpectedIssuer,c.ExpectedAudience,client}}
+func NewIntrospector(c config.Config,client *http.Client)*Introspector{
+ if client==nil{client=&http.Client{Timeout:5*time.Second}}
+ clone:=*client
+ clone.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
+ return &Introspector{c.IntrospectionURL,c.OAuthClientID,c.OAuthClientSecret,c.ExpectedIssuer,c.ExpectedAudience,&clone}
+}
 
 type response struct{
  Active bool `json:"active"`
@@ -31,6 +36,7 @@ type response struct{
 
 func(i *Introspector)Verify(ctx context.Context,token string)(Principal,error){
  if i.endpoint==""{return Principal{},ErrUnavailable}
+ if strings.TrimSpace(token)==""||len(token)>8192{return Principal{},ErrUnauthorized}
  form:=url.Values{"token":{token},"token_type_hint":{"access_token"}}
  req,err:=http.NewRequestWithContext(ctx,http.MethodPost,i.endpoint,strings.NewReader(form.Encode()));if err!=nil{return Principal{},err}
  req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.SetBasicAuth(i.clientID,i.clientSecret)
@@ -39,7 +45,7 @@ func(i *Introspector)Verify(ctx context.Context,token string)(Principal,error){
  if resp.StatusCode!=http.StatusOK{return Principal{},ErrUnauthorized}
  var body response
  if err:=json.NewDecoder(io.LimitReader(resp.Body,1<<20)).Decode(&body);err!=nil{return Principal{},ErrUnauthorized}
- if !body.Active||strings.TrimSpace(body.Sub)==""||(body.Exp>0&&time.Now().Unix()>=body.Exp){return Principal{},ErrUnauthorized}
+ if !body.Active||strings.TrimSpace(body.Sub)==""||len(body.Sub)>512||(body.Exp>0&&time.Now().Unix()>=body.Exp){return Principal{},ErrUnauthorized}
  if i.issuer!=""&&body.Iss!=i.issuer{return Principal{},ErrUnauthorized}
  if i.audience!=""&&!containsAudience(body.Aud,i.audience){return Principal{},ErrUnauthorized}
  return Principal{Subject:body.Sub,Scopes:strings.Fields(body.Scope)},nil
