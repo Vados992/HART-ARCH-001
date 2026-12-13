@@ -151,7 +151,7 @@ func(s *Server)updateProfile(w http.ResponseWriter,r *http.Request){
 }
 
 func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};rows,e:=tx.Query(r.Context(),`SELECT `+columns+`, EXISTS(SELECT 1 FROM authz.case_assignments ca WHERE ca.case_id=support_cases.id AND ca.user_id=authz.current_user_id() AND ca.tenant_id=authz.current_tenant_id() AND ca.active=true) FROM support_cases ORDER BY updated_at DESC LIMIT 500`);if e!=nil{writeError(w,500,"case_query_failed");return};defer rows.Close();items:=[]caseItem{};for rows.Next(){var v caseItem;if e:=rows.Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt,&v.TenantID,&v.AssignedViaCase);e!=nil{writeError(w,500,"case_scan_failed");return}
-  resource:=authz.Resource{Type:"support_case",ID:v.ID,TenantID:v.TenantID,Sensitivity:"standard"}
+  resource:=authz.Resource{Type:"support_case",ID:v.ID,TenantID:v.TenantID,Sensitivity:"standard",Attributes:map[string]string{"category":v.Category}}
   if v.CreatedBy==p.Subject{resource.OwnerID=p.UserID}
   if v.AssignedTo!=nil&&*v.AssignedTo==p.Subject{resource.AssignedUserID=p.UserID}
   if v.AssignedViaCase{resource.AssignedUserID=p.UserID}
