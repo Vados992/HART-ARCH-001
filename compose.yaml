@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: change-me-local-only
       HART_RUNTIME_PASSWORD: change-me-runtime-local-only
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hart -d hart"]
+      test: ["CMD-SHELL", "pg_isready -U hart_migrator -d hart"]
       interval: 5s
       timeout: 3s
       retries: 20
