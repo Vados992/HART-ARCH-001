@@ -1,5 +1,8 @@
 BEGIN;
 
+CREATE OR REPLACE FUNCTION authz.current_subject() RETURNS text
+LANGUAGE sql STABLE AS $ SELECT nullif(current_setting('app.subject',true),'') $;
+
 ALTER TABLE authz.case_assignments
  ADD COLUMN IF NOT EXISTS relationship text NOT NULL DEFAULT 'case_management',
  ADD COLUMN IF NOT EXISTS assigned_by uuid,
