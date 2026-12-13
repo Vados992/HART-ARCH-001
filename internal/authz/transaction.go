@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -47,7 +48,7 @@ func BeginScopedTx(ctx context.Context, pool *pgxpool.Pool, v VerifiedContext) (
 		set_config('app.purpose', $3, true),
 		set_config('app.request_id', $4, true),
 		set_config('app.step_up', $5, true)`,
-		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, v.StepUpAuthenticated)
+		v.SubjectID, v.TenantID, v.Purpose, v.RequestID, strconv.FormatBool(v.StepUpAuthenticated))
 	if err != nil { _ = tx.Rollback(ctx); return nil, err }
 	return tx, nil
 }
