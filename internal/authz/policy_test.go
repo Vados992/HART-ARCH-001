@@ -78,3 +78,14 @@ func TestLegalMattersRequireOwnerOrAssignedLegalAdvisor(t *testing.T) {
  admin:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
  if got:=Evaluate(admin,"read",r,RequestContext{Purpose:"legal_assistance"});got.Allow{t.Fatalf("tenant admin must not receive blanket legal matter access: %+v",got)}
 }
+
+func TestPartnerReferralsAreVeteranSelfServiceOnly(t *testing.T) {
+ r:=Resource{Type:"partner_referral",TenantID:"t1",Sensitivity:"standard"}
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ if got:=Evaluate(veteran,"create",Resource{Type:"partner_referral",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"},RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("veteran should create own referral: %+v",got)}
+ if got:=Evaluate(veteran,"read",Resource{Type:"partner_referral",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"},RequestContext{Purpose:"self_access"});got.Allow{t.Fatalf("referral must require social support purpose: %+v",got)}
+ admin:=Subject{ID:"admin",TenantID:"t1",Roles:[]string{"admin"}}
+ if got:=Evaluate(admin,"read",r,RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("admin must not receive blanket referral access: %+v",got)}
+ staff:=Subject{ID:"staff",TenantID:"t1",Roles:[]string{"social_worker"}}
+ if got:=Evaluate(staff,"read",Resource{Type:"partner_referral",TenantID:"t1",AssignedUserID:"staff",Sensitivity:"standard"},RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("staff must not read veteran-owned referrals through self-service policy: %+v",got)}
+}
