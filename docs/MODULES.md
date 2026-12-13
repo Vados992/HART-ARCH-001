@@ -11,7 +11,7 @@
 | HART-LEGAL | Legal | Legal matters, assignments and case notes | Schema/RLS foundation; legal workflow not implemented |
 | HART-WORK | Employment | Skills, training and employment opportunities | Tenant-scoped read-only opportunity directory; applications and matching incomplete |
 | HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Basic tenant-scoped request list/create; full coordinator lifecycle incomplete |
-| HART-PARTNERS | Partner network | Verified organizations and referral agreements | Tenant-scoped verified directory read; onboarding and referral workflows incomplete |
+| HART-PARTNERS | Partner network | Verified organizations and consent-based referrals | Verified directory plus veteran-owned internal referral create/list/withdraw; external partner delivery remains disabled |
 | HART-AI | Assisted navigation | OCR and service navigation; no diagnosis or autonomous decisions | Deterministic verified-directory retrieval only; no generative model service |
 | HART-ANALYTICS | Analytics | Aggregated minimized metrics only | Initial tenant-scoped cohort-suppressed support-case aggregates and summary API |
 
