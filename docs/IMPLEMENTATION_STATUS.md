@@ -2,7 +2,7 @@
 
 ## Verified in CI
 
-The following engineering slices have been committed to this branch. The current CI run must still be checked after the newest recovery workflow commits.
+The following engineering slices have been committed to this branch. The latest branch CI must be checked after the newest legal workflow commits; do not infer passing status from earlier runs.
 
 - **Identity middleware:** protected HTTP routes validate opaque OAuth 2.0 access tokens through RFC 7662 introspection, reject inactive/expired tokens, optionally validate issuer/audience, and resolve the IdP subject through a trusted, pre-provisioned authz.identities mapping. Tenant, internal user ID, roles, purpose and step-up are never accepted from client request data.
 - **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
@@ -13,6 +13,7 @@ The following engineering slices have been committed to this branch. The current
 - **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
 - **HART-SOCIAL:** authenticated self-service application list/create/withdraw workflow using an allowlisted service catalogue, tenant RLS and audit events. Staff review and assignment workflows are not complete.
 - **HART-WORK:** authenticated tenant-scoped read-only employment opportunity directory. Candidate profiles, employer onboarding, applications, consent and matching are not implemented.
+- **HART-LEGAL:** structured legal intake by allowlisted matter code, veteran list/withdrawal, and an assigned legal-adviser queue with controlled review transitions. RLS is purpose-bound to legal_assistance; tenant administrators do not receive blanket matter access.
 - **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed unless at least five distinct veterans contribute to a group. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
 - **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
 - **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
@@ -32,6 +33,10 @@ The following engineering slices have been committed to this branch. The current
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
 - GET /v1/employment/opportunities
+- GET /v1/legal/matters
+- POST /v1/legal/matters
+- GET /v1/legal/assigned
+- PATCH /v1/legal/matters/{id}
 - GET /v1/connectors/status
 
 Every route above is registered through the verified middleware and uses the scoped request transaction for protected database operations. /healthz and /readyz are operational health endpoints.
@@ -41,7 +46,7 @@ Every route above is registered through the verified middleware and uses the sco
 - **HART-ID:** production identity-provider configuration, identity proofing, MFA/step-up assurance mapping, lifecycle/revocation synchronization and trusted provisioning automation.
 - **HART-MED and HART-PSY:** no clinical or psychological API workflows are exposed. The RLS foundation exists, but encryption/key management, treatment relationship verification, clinician governance, step-up claims, audit review and complete database-level denial tests remain prerequisites.
 - **HART-SOCIAL:** veteran self-service application intake/list/withdrawal is implemented. Staff assignment, review, evidence/document handling, notifications, approval/rejection and closure workflows remain incomplete.
-- **HART-LEGAL:** underlying table and RLS foundation exist, but legal intake, assignment, evidence/document handling, workflow states, notifications and closure workflows are not implemented.
+- **HART-LEGAL:** structured intake, veteran list/withdrawal, and assigned-adviser review/status transitions are implemented. Trusted assignment provisioning, evidence/document handling, notifications, legal review templates, closure/appeal workflow and external legal-provider referrals remain incomplete.
 - **HART-WORK:** opportunity discovery is implemented as a read-only directory. Employer onboarding, candidate profiles, applications, consent, matching and outcome workflows remain outstanding.
 - **HART-PARTNERS:** verified directory read is available; partner onboarding, credential verification, agreements, referrals, status lifecycle and external partner portal are not complete.
 - **HART-CASE:** assignment lifecycle, coordinator queues, escalation, SLA timers, notifications, reassignment, closure and appeal workflows remain outstanding.
