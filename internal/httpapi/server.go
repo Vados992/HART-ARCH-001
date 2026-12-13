@@ -40,6 +40,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("POST /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.createRecoveryPlan)))
  m.Handle("GET /v1/social/applications",s.protect("self_access",http.HandlerFunc(s.listSocialApplications)))
  m.Handle("GET /v1/social/assigned",s.protect("social_support",http.HandlerFunc(s.listAssignedSocialApplications)))
+ m.Handle("PATCH /v1/social/assigned/{id}/status",s.protect("social_support",http.HandlerFunc(s.reviewAssignedSocialApplication)))
  m.HandleFunc("GET /v1/partners/referral-consent",s.partnerReferralConsent)
  m.Handle("GET /v1/partners/organizations",s.protect("social_support",http.HandlerFunc(s.listPartnerOrganizations)))
  m.Handle("GET /v1/partners/referrals",s.protect("social_support",http.HandlerFunc(s.listPartnerReferrals)))
