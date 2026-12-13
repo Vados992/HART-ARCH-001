@@ -6,7 +6,7 @@ Expo / React Native application foundation for iOS and Android.
 - Native Expo application structure and TypeScript strict mode.
 - OAuth 2.0 Authorization Code flow with PKCE through the configured OpenID Connect discovery document.
 - Access-token storage using iOS Keychain / Android Keystore through Expo SecureStore; no password collection.
-- API client for the authenticated profile, support case listing and support case creation.
+- Typed API client for authenticated profile and support case listing/creation, case assignment/status operations, recovery plans, social applications, legal matters, employment opportunities, verified partner discovery and consent-recorded internal referrals.
 - Role-aware workspace label based on server-returned roles. The mobile app does not simulate or grant roles.
 
 ## Configuration
@@ -29,4 +29,4 @@ npx expo start
 
 ## Current boundary
 
-This is a working mobile client foundation, not a feature-complete production mobile product. It currently exposes the identity workspace and basic support-case flow only. Offline synchronization, push notifications, device attestation, biometric step-up, accessibility validation, localization, full coordinator/admin workflows, clinical/psychological screens, app-store signing and device-level security testing remain outstanding. Sensitive clinical and psychological records are not exposed in the mobile client.
+This is a working mobile client foundation, not a feature-complete production mobile product. The current visible screen still exposes the identity workspace and basic support-case flow; typed client methods for recovery, social, legal, employment, partner referrals and coordinator case operations are available but do not yet have dedicated mobile screens. Offline synchronization, push notifications, device attestation, biometric step-up, accessibility validation, localization, full coordinator/admin workflows, clinical/psychological screens, app-store signing and device-level security testing remain outstanding. Sensitive clinical and psychological records are not exposed in the mobile client.
