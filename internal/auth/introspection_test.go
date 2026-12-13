@@ -49,6 +49,10 @@ func TestIntrospectorFailsClosedWhenUnavailableOrNonOK(t *testing.T) {
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){http.Error(w,"unavailable",http.StatusServiceUnavailable)}))
  defer server.Close()
  i=&Introspector{endpoint:server.URL,clientID:"client",clientSecret:"secret",client:server.Client()}
- if _,err:=i.Verify(context.Background(),"opaque");err!=ErrUnauthorized{t.Fatalf("expected ErrUnauthorized, got %v",err)}
+ if _,err:=i.Verify(context.Background(),"opaque");err!=ErrUnavailable{t.Fatalf("expected ErrUnavailable for provider outage, got %v",err)}
+ unauthorized:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){http.Error(w,"invalid",http.StatusUnauthorized)}))
+ defer unauthorized.Close()
+ i.endpoint=unauthorized.URL;i.client=unauthorized.Client()
+ if _,err:=i.Verify(context.Background(),"opaque");err!=ErrUnauthorized{t.Fatalf("expected ErrUnauthorized for rejected token, got %v",err)}
  if strings.TrimSpace(ErrUnauthorized.Error())==""{t.Fatal("authorization error must be descriptive")}
 }
