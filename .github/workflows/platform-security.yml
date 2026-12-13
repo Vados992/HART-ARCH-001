@@ -36,6 +36,7 @@ jobs:
         run: |
           psql -h localhost -U postgres -d hart_test -v ON_ERROR_STOP=1 -c "CREATE ROLE hart_app LOGIN PASSWORD 'hart_app_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
           psql -h localhost -U postgres -d hart_test -v ON_ERROR_STOP=1 -c "GRANT CONNECT, CREATE ON DATABASE hart_test TO hart_app"
+          psql -h localhost -U postgres -d hart_test -v ON_ERROR_STOP=1 -c "GRANT USAGE, CREATE ON SCHEMA public TO hart_app"
       - name: Resolve and verify Go dependencies
         run: go mod tidy
       - name: Run Go unit and PostgreSQL integration tests
