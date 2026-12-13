@@ -24,7 +24,7 @@ func TestPostgresMigrationsAndTransactionLocalContext(t *testing.T) {
  if err:=pool.QueryRow(ctx,`SELECT count(*) FROM public.hart_schema_migrations`).Scan(&count);err!=nil{t.Fatal(err)}
  if count<4{t.Fatalf("expected at least four recorded migrations, got %d",count)}
 
- conn,err:=pool.Acquire(ctx);if err!=nil{t.Fatal(err)};defer conn.Release()
+ conn,err:=runtimePool.Acquire(ctx);if err!=nil{t.Fatal(err)};defer conn.Release()
  tx,err:=conn.Begin(ctx);if err!=nil{t.Fatal(err)}
  if _,err=tx.Exec(ctx,`SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id',$2,true),set_config('app.purpose',$3,true)`,
   "00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002","self_access");err!=nil{t.Fatal(err)}
@@ -43,6 +43,10 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  pool,err:=pgxpool.New(ctx,dsn);if err!=nil{t.Fatal(err)};defer pool.Close()
  if err:=Migrate(ctx,pool);err!=nil{t.Fatal(err)}
+ runtimeDSN:=os.Getenv("HART_RUNTIME_DATABASE_URL")
+ if runtimeDSN==""{t.Skip("HART_RUNTIME_DATABASE_URL is not configured")}
+ runtimePool,err:=pgxpool.New(ctx,runtimeDSN);if err!=nil{t.Fatal(err)};defer runtimePool.Close()
+ if err:=runtimePool.Ping(ctx);err!=nil{t.Fatal(err)}
 
  tenantA,tenantB:=uuid.NewString(),uuid.NewString()
  userA,userB,staff:=uuid.NewString(),uuid.NewString(),uuid.NewString()
@@ -55,7 +59,7 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.roles(code,description) VALUES('coordinator','Integration test coordinator') ON CONFLICT(code) DO NOTHING`);err!=nil{t.Fatal(err)}
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='coordinator'`,staff,tenantA);err!=nil{t.Fatal(err)}
  for _,v:=range []struct{id,title,subject,user,tenant string}{{caseA,"Tenant A case",subjectA,userA,tenantA},{caseB,"Tenant B case",subjectB,userB,tenantB}} {
-  seedTx,err:=authz.BeginScopedTx(ctx,pool,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"case_management",RequestID:uuid.NewString()})
+  seedTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"case_management",RequestID:uuid.NewString()})
   if err!=nil{t.Fatal(err)}
   if _,err:=seedTx.Exec(ctx,`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1::uuid,$2,'','social',$3,$4::uuid)`,v.id,v.title,v.subject,v.tenant);err!=nil{_ = seedTx.Rollback(ctx);t.Fatal(err)}
   if err:=seedTx.Commit(ctx);err!=nil{t.Fatal(err)}
