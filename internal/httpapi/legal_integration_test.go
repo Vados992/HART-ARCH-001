@@ -72,6 +72,12 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  if unassigned.Code!=http.StatusOK||strings.Contains(unassigned.Body.String(),matter.ID){t.Fatalf("unassigned advisor saw legal matter: %d %s",unassigned.Code,unassigned.Body.String())}
  coordinatorRead:=call(http.MethodGet,"/v1/legal/matters","fixture-coord-d","")
  if coordinatorRead.Code!=http.StatusForbidden||strings.Contains(coordinatorRead.Body.String(),matter.ID){t.Fatalf("coordinator must not receive general legal matter access: %d %s",coordinatorRead.Code,coordinatorRead.Body.String())}
+ coordinatorScopedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinator.user,TenantID:tenant,ExternalSubject:coordinator.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ var coordinatorVisible int
+ if err:=coordinatorScopedTx.QueryRow(ctx,`SELECT count(*) FROM legal.matters`).Scan(&coordinatorVisible);err!=nil{_ = coordinatorScopedTx.Rollback(ctx);t.Fatal(err)}
+ if coordinatorVisible!=0{_ = coordinatorScopedTx.Rollback(ctx);t.Fatalf("coordinator saw %d legal matters outside assignment action",coordinatorVisible)}
+ if err:=coordinatorScopedTx.Commit(ctx);err!=nil{t.Fatal(err)}
 
  assignmentBody:=`{"user_id":"`+advisor.user+`"}`
  assignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord-d",assignmentBody)
