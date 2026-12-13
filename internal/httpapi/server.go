@@ -4,7 +4,6 @@ import (
  "context"
  "encoding/json"
  "errors"
- "fmt"
  "log/slog"
  "net/http"
  "strings"
@@ -100,4 +99,3 @@ func validCategory(v string)bool{switch v{case "social","legal","employment","re
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func writeError(w http.ResponseWriter,status int,code string){writeJSON(w,status,map[string]string{"error":code})}
 
-var _ = fmt.Sprintf
