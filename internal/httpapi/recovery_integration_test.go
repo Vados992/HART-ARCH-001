@@ -58,6 +58,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  assignmentSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinatorUser,TenantID:a.tenant,ExternalSubject:coordinatorSubject,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if _,err:=assignmentSeedTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{_ = assignmentSeedTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=assignmentSeedTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'case_management',true)`,a.profile,coordinatorUser,a.tenant);err!=nil{_ = assignmentSeedTx.Rollback(ctx);t.Fatal(err)}
  if err:=assignmentSeedTx.Commit(ctx);err!=nil{t.Fatal(err)}
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
@@ -147,6 +148,12 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
 
  activated:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-a",`{"status":"active"}`)
  if activated.Code!=http.StatusOK{t.Fatalf("valid transition failed: %d %s",activated.Code,activated.Body.String())}
+ recoveryQueue:=call(http.MethodGet,"/v1/recovery/assigned","fixture-coord","")
+ if recoveryQueue.Code!=http.StatusOK||!strings.Contains(recoveryQueue.Body.String(),plan.ID){t.Fatalf("assigned coordinator recovery queue failed: %d %s",recoveryQueue.Code,recoveryQueue.Body.String())}
+ coordinatorPause:=call(http.MethodPatch,"/v1/recovery/assigned/"+plan.ID+"/status","fixture-coord",`{"status":"paused"}`)
+ if coordinatorPause.Code!=http.StatusOK{t.Fatalf("coordinator recovery pause failed: %d %s",coordinatorPause.Code,coordinatorPause.Body.String())}
+ veteranResume:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-a",`{"status":"active"}`)
+ if veteranResume.Code!=http.StatusOK{t.Fatalf("veteran recovery resume failed: %d %s",veteranResume.Code,veteranResume.Body.String())}
  invalid:=call(http.MethodPatch,"/v1/recovery/plans/"+plan.ID,"fixture-a",`{"status":"draft"}`)
  if invalid.Code!=http.StatusConflict{t.Fatalf("invalid transition should be rejected: %d %s",invalid.Code,invalid.Body.String())}
 
