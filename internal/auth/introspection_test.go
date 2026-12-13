@@ -8,6 +8,8 @@ import (
  "strings"
  "testing"
  "time"
+
+ "github.com/Vados992/HART-ARCH-001/internal/config"
 )
 
 func TestIntrospectorAcceptsActiveTokenAndReturnsScopes(t *testing.T) {
