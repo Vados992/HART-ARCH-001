@@ -79,6 +79,19 @@ jobs:
           docker compose config --quiet
       - name: Build API container
         run: docker build --tag hart-api:ci .
+  kubernetes-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'latest'
+      - name: Render Kubernetes deployment bundle
+        run: |
+          kubectl kustomize infra/k8s > /tmp/hart-k8s.yaml
+          grep -q 'kind: Deployment' /tmp/hart-k8s.yaml
+          grep -q 'kind: Job' /tmp/hart-k8s.yaml
+          grep -q 'kind: Ingress' /tmp/hart-k8s.yaml
   secret-scan:
     runs-on: ubuntu-latest
     steps:
