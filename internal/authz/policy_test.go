@@ -42,3 +42,16 @@ func TestDefaultDenyAndAdminCannotReadSensitiveData(t *testing.T) {
 	r=Resource{Type:"case",TenantID:"t1",Sensitivity:"standard"}
 	if got:=Evaluate(s,"delete",r,RequestContext{}); got.Allow { t.Fatalf("unlisted action must be denied: %+v",got) }
 }
+
+func TestVerifiedServiceDirectoryRequiresApprovedRoleAndTenant(t *testing.T) {
+ r:=Resource{Type:"service_directory",TenantID:"t1",Sensitivity:"standard"}
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ if got:=Evaluate(veteran,"read",r,RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("veteran should read verified service directory: %+v",got)}
+ outsider:=Subject{ID:"u2",TenantID:"t1",Roles:[]string{"employer_partner"}}
+ if got:=Evaluate(outsider,"read",r,RequestContext{});!got.Allow{t.Fatalf("approved partner role should read directory: %+v",got)}
+ outsider.Roles=[]string{"unknown"}
+ if got:=Evaluate(outsider,"read",r,RequestContext{});got.Allow{t.Fatalf("unrecognized role must be denied: %+v",got)}
+ outsider.TenantID="t2"
+ if got:=Evaluate(outsider,"read",r,RequestContext{});got.Allow{t.Fatalf("cross-tenant directory access must be denied: %+v",got)}
+ if got:=Evaluate(veteran,"update",r,RequestContext{});got.Allow{t.Fatalf("directory must remain read-only to API users: %+v",got)}
+}
