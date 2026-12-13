@@ -136,3 +136,9 @@ func validAdvisorLegalTransition(current,next string)bool{
  default:return false
  }
 }
+
+func legalCodeFromStored(value string)string{
+ code:=strings.TrimPrefix(value,"matter_code:")
+ if legalMatterCodes[code]{return code}
+ return "other"
+}
