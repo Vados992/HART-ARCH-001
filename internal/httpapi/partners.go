@@ -127,7 +127,7 @@ func(s *Server)withdrawPartnerReferral(w http.ResponseWriter,r *http.Request){
  if err!=nil{writeError(w,500,"partner_referral_query_failed");return}
  if current!="submitted"{writeError(w,409,"partner_referral_transition_not_allowed");return}
  var v partnerReferral
- err=tx.QueryRow(r.Context(),`UPDATE partners.referrals r SET status='withdrawn',updated_at=now()
+ err=tx.QueryRow(r.Context(),`UPDATE partners.referrals r SET status='withdrawn'
  WHERE r.id=$1::uuid
  RETURNING r.id::text,r.organization_id::text,r.organization_name_snapshot,r.service_type,r.status,r.consent_version,r.consented_at,r.created_at,r.updated_at`,id).
  Scan(&v.ID,&v.OrganizationID,&v.OrganizationName,&v.ServiceType,&v.Status,&v.ConsentVersion,&v.ConsentedAt,&v.CreatedAt,&v.UpdatedAt)
