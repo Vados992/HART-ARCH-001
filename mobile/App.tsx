@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Text,
-  TextInput, View, StyleSheet
+  TextInput, View, StyleSheet, Switch
 } from "react-native";
 import * as AuthSession from "expo-auth-session";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import {
   hartApi, Me, SupportCase, RecoveryPlan, SocialApplication,
-  LegalMatter, EmploymentOpportunity
+  LegalMatter, EmploymentOpportunity, PartnerOrganization,
+  PartnerReferral, PartnerReferralConsent
 } from "./src/api";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -56,6 +57,12 @@ export default function App() {
   const [socialApplications, setSocialApplications] = useState<SocialApplication[]>([]);
   const [legalMatters, setLegalMatters] = useState<LegalMatter[]>([]);
   const [opportunities, setOpportunities] = useState<EmploymentOpportunity[]>([]);
+  const [partnerOrganizations, setPartnerOrganizations] = useState<PartnerOrganization[]>([]);
+  const [partnerReferrals, setPartnerReferrals] = useState<PartnerReferral[]>([]);
+  const [referralConsent, setReferralConsent] = useState<PartnerReferralConsent | null>(null);
+  const [selectedOrganizationID, setSelectedOrganizationID] = useState("");
+  const [selectedServiceType, setSelectedServiceType] = useState("");
+  const [acceptedConsent, setAcceptedConsent] = useState(false);
   const [selectedGoals, setSelectedGoals] = useState<string[]>(["mobility", "daily_living"]);
   const [loading, setLoading] = useState(false);
   const [title, setTitle] = useState("");
@@ -80,21 +87,37 @@ export default function App() {
       setCases(rows);
 
       if (me.roles.includes("veteran")) {
-        const [recoveryRows, socialRows, legalRows, opportunityRows] = await Promise.all([
+        const [recoveryRows, socialRows, legalRows, opportunityRows, consent, organizations, referrals] = await Promise.all([
           hartApi.recoveryPlans(accessToken),
           hartApi.socialApplications(accessToken),
           hartApi.legalMatters(accessToken),
-          hartApi.employmentOpportunities(accessToken)
+          hartApi.employmentOpportunities(accessToken),
+          hartApi.partnerReferralConsent(accessToken),
+          hartApi.partnerOrganizations(accessToken),
+          hartApi.partnerReferrals(accessToken)
         ]);
         setPlans(recoveryRows);
         setSocialApplications(socialRows);
         setLegalMatters(legalRows);
         setOpportunities(opportunityRows);
+        setReferralConsent(consent);
+        setPartnerOrganizations(organizations);
+        setPartnerReferrals(referrals);
+        if (!selectedOrganizationID && organizations.length > 0) {
+          setSelectedOrganizationID(organizations[0].id);
+          setSelectedServiceType(organizations[0].service_types[0] ?? "");
+        }
       } else {
         setPlans([]);
         setSocialApplications([]);
         setLegalMatters([]);
         setOpportunities([]);
+        setPartnerOrganizations([]);
+        setPartnerReferrals([]);
+        setReferralConsent(null);
+        setSelectedOrganizationID("");
+        setSelectedServiceType("");
+        setAcceptedConsent(false);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to load HART";
@@ -173,6 +196,22 @@ export default function App() {
     await runAction(() => hartApi.createRecoveryPlan(token!, selectedGoals), "Recovery plan created.");
   };
 
+  const createPartnerReferral = async () => {
+    if (!token || !selectedOrganizationID || !selectedServiceType || !referralConsent || !acceptedConsent) {
+      Alert.alert("Partner referral", "Select a verified organization and service, then accept the current consent statement.");
+      return;
+    }
+    await runAction(async () => {
+      await hartApi.createPartnerReferral(token, {
+        organization_id: selectedOrganizationID,
+        service_type: selectedServiceType,
+        consent_version: referralConsent.version,
+        accepted: true
+      });
+      setAcceptedConsent(false);
+    }, "Referral recorded in HART. It has not been sent to the organization.");
+  };
+
   const toggleGoal = (goal: string) => {
     setSelectedGoals(current => current.includes(goal)
       ? current.filter(item => item !== goal)
@@ -188,6 +227,12 @@ export default function App() {
     setSocialApplications([]);
     setLegalMatters([]);
     setOpportunities([]);
+    setPartnerOrganizations([]);
+    setPartnerReferrals([]);
+    setReferralConsent(null);
+    setSelectedOrganizationID("");
+    setSelectedServiceType("");
+    setAcceptedConsent(false);
   };
 
   if (!configured) {
@@ -284,6 +329,44 @@ export default function App() {
         </View>
 
         <View style={styles.card}>
+          <Text style={styles.section}>Verified partner services</Text>
+          <Text style={styles.body}>Referral requests are stored in HART only. They are not transmitted to external organizations in this release.</Text>
+          {partnerOrganizations.length === 0 ? <Text style={styles.body}>No verified partner organizations are currently listed.</Text> : partnerOrganizations.map(org =>
+            <View key={org.id} style={styles.caseRow}>
+              <Button title={`${selectedOrganizationID === org.id ? "Selected: " : "Select: "}${org.name}`} onPress={() => {
+                setSelectedOrganizationID(org.id);
+                setSelectedServiceType(org.service_types[0] ?? "");
+                setAcceptedConsent(false);
+              }} disabled={loading} />
+              <Text style={styles.caption}>{org.service_types.join(" · ")}</Text>
+            </View>
+          )}
+          {selectedOrganizationID ? <View style={styles.caseRow}>
+            <Text style={styles.body}>Service type</Text>
+            {partnerOrganizations.find(org => org.id === selectedOrganizationID)?.service_types.map(type =>
+              <Button key={type} title={`${selectedServiceType === type ? "✓ " : ""}${type}`} onPress={() => setSelectedServiceType(type)} disabled={loading} />
+            )}
+          </View> : null}
+          {referralConsent ? <>
+            <Text style={styles.body}>{referralConsent.text}</Text>
+            <Text style={styles.caption}>{referralConsent.disclosure}</Text>
+            <View style={styles.row}>
+              <Switch value={acceptedConsent} onValueChange={setAcceptedConsent} disabled={loading} />
+              <Text style={styles.body}>I accept the current referral consent statement.</Text>
+            </View>
+            <Button title="Create internal referral" onPress={createPartnerReferral} disabled={loading || !acceptedConsent || !selectedOrganizationID || !selectedServiceType} />
+          </> : null}
+          <Text style={styles.section}>My referrals</Text>
+          {partnerReferrals.length === 0 ? <Text style={styles.body}>No partner referrals have been created.</Text> : partnerReferrals.map(referral =>
+            <View key={referral.id} style={styles.caseRow}>
+              <Text style={styles.caseTitle}>{referral.organization_name}</Text>
+              <Text style={styles.body}>{referral.service_type} · {referral.status}</Text>
+              {referral.status === "submitted" ? <Button title="Withdraw referral" onPress={() => runAction(() => hartApi.withdrawPartnerReferral(token, referral.id))} disabled={loading} /> : null}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.card}>
           <Text style={styles.section}>Employment opportunities</Text>
           {opportunities.length === 0 ? <Text style={styles.body}>No published opportunities are currently available.</Text> : opportunities.map(item =>
             <View key={item.id} style={styles.caseRow}>
@@ -313,5 +396,6 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, backgroundColor: "#fff" },
   multiline: { minHeight: 90, textAlignVertical: "top" },
   caseRow: { borderTopWidth: 1, borderTopColor: "#e5eaf0", paddingTop: 10, gap: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
   caseTitle: { fontWeight: "600", color: "#172b45" }
 });
