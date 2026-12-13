@@ -49,7 +49,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,staff.subject,staff.user,a.tenant);err!=nil{t.Fatal(err)}
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code=$3`,staff.user,a.tenant,staff.role);err!=nil{t.Fatal(err)}
  }
- if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
+ assignmentSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinatorUser,TenantID:a.tenant,ExternalSubject:coordinatorSubject,Purpose:"case_management",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=assignmentSeedTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{_ = assignmentSeedTx.Rollback(ctx);t.Fatal(err)}
+ if err:=assignmentSeedTx.Commit(ctx);err!=nil{t.Fatal(err)}
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   token:=r.Form.Get("token")
