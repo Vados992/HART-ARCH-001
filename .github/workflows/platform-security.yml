@@ -7,6 +7,18 @@ on:
 permissions:
   contents: read
 jobs:
+  go-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+      - name: Run Go unit tests
+        run: go test ./...
+      - name: Run Go static analysis
+        run: go vet ./...
   web-build:
     runs-on: ubuntu-latest
     defaults:
