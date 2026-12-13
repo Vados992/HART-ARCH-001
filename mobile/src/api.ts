@@ -122,6 +122,9 @@ export const hartApi = {
 
   legalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/matters", token)).items,
   assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
+  assignLegalMatter: (token: string, id: string, userId: string) =>
+    request<{ matter_id: string; user_id: string; relationship: string }>(`/v1/legal/matters/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
+  assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
   createLegalMatter: (token: string, matterCode: string) =>
     request<LegalMatter>("/v1/legal/matters", token, { method: "POST", body: JSON.stringify({ matter_code: matterCode }) }),
   updateLegalMatterStatus: (token: string, id: string, status: string) =>
