@@ -1,7 +1,7 @@
 BEGIN;
 ALTER TABLE authz.roles DROP CONSTRAINT IF EXISTS roles_code_check;
 ALTER TABLE authz.roles ADD CONSTRAINT roles_code_check
- CHECK(code IN ('veteran','coordinator','clinician','psychologist','social_worker','legal_advisor','employer_partner','admin','auditor','partner_verifier'));
+ CHECK(code IN ('veteran','coordinator','clinician','psychologist','social_worker','legal_advisor','employer_partner','admin','auditor','analytics_service','partner_verifier'));
 INSERT INTO authz.roles(code,description)
  VALUES('partner_verifier','Trusted partner registry verification operator')
  ON CONFLICT(code) DO NOTHING;
