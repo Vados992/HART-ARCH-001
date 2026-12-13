@@ -30,16 +30,15 @@ var legalMatterCodes=map[string]bool{
 func(s *Server)listLegalMatters(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"read",authz.Resource{Type:"legal_matter",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"abac_denied");return}
- rows,err:=tx.Query(r.Context(),`SELECT id::text,status,summary,created_at,updated_at
+ rows,err:=tx.Query(r.Context(),`SELECT id::text,status,matter_code,created_at,updated_at
  FROM legal.matters
  WHERE veteran_id=(SELECT id FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid)
  ORDER BY created_at DESC LIMIT 50`,p.UserID,p.TenantID)
  if err!=nil{writeError(w,500,"legal_matter_query_failed");return}
  defer rows.Close()
  items:=[]legalMatter{}
- for rows.Next(){var v legalMatter;var storedCode string
-  if err:=rows.Scan(&v.ID,&v.Status,&storedCode,&v.CreatedAt,&v.UpdatedAt);err!=nil{writeError(w,500,"legal_matter_scan_failed");return}
-  v.MatterCode=strings.TrimPrefix(storedCode,"matter_code:")
+ for rows.Next(){var v legalMatter
+  if err:=rows.Scan(&v.ID,&v.Status,&v.MatterCode,&v.CreatedAt,&v.UpdatedAt);err!=nil{writeError(w,500,"legal_matter_scan_failed");return}
   items=append(items,v)
  }
  if err:=rows.Err();err!=nil{writeError(w,500,"legal_matter_query_failed");return}
@@ -60,12 +59,11 @@ func(s *Server)createLegalMatter(w http.ResponseWriter,r *http.Request){
  err:=tx.QueryRow(r.Context(),`SELECT id::text FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid`,p.UserID,p.TenantID).Scan(&veteranID)
  if errors.Is(err,pgx.ErrNoRows){writeError(w,409,"veteran_profile_required");return}
  if err!=nil{writeError(w,500,"profile_query_failed");return}
- var v legalMatter;var storedCode string
- err=tx.QueryRow(r.Context(),`INSERT INTO legal.matters(veteran_id,tenant_id,status,summary)
- VALUES($1::uuid,$2::uuid,'submitted',$3)
- RETURNING id::text,status,summary,created_at,updated_at`,veteranID,p.TenantID,"matter_code:"+in.MatterCode).Scan(&v.ID,&v.Status,&storedCode,&v.CreatedAt,&v.UpdatedAt)
+ var v legalMatter
+ err=tx.QueryRow(r.Context(),`INSERT INTO legal.matters(veteran_id,tenant_id,status,summary,matter_code)
+ VALUES($1::uuid,$2::uuid,'submitted','Structured legal intake',$3)
+ RETURNING id::text,status,matter_code,created_at,updated_at`,veteranID,p.TenantID,in.MatterCode).Scan(&v.ID,&v.Status,&v.MatterCode,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,403,"legal_matter_create_denied");return}
- v.MatterCode=strings.TrimPrefix(storedCode,"matter_code:")
  if err=s.audit(r.Context(),tx,p,"create","legal_matter",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
  writeJSON(w,201,v)
 }
@@ -73,7 +71,7 @@ func(s *Server)createLegalMatter(w http.ResponseWriter,r *http.Request){
 func(s *Server)listAssignedLegalMatters(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"read",authz.Resource{Type:"legal_matter",TenantID:p.TenantID,AssignedUserID:p.UserID,Sensitivity:"standard"},"legal_assistance",false){writeError(w,403,"legal_advisor_role_required");return}
- rows,err:=tx.Query(r.Context(),`SELECT m.id::text,m.status,m.summary,m.created_at,m.updated_at
+ rows,err:=tx.Query(r.Context(),`SELECT m.id::text,m.status,m.matter_code,m.created_at,m.updated_at
  FROM legal.matters m
  WHERE m.tenant_id=$1::uuid AND m.assigned_to=$2::uuid
    AND authz.has_veteran_assignment(m.veteran_id,'legal_assistance')
@@ -81,9 +79,8 @@ func(s *Server)listAssignedLegalMatters(w http.ResponseWriter,r *http.Request){
  if err!=nil{writeError(w,500,"legal_queue_query_failed");return}
  defer rows.Close()
  items:=[]legalMatter{}
- for rows.Next(){var v legalMatter;var storedCode string
-  if err:=rows.Scan(&v.ID,&v.Status,&storedCode,&v.CreatedAt,&v.UpdatedAt);err!=nil{writeError(w,500,"legal_queue_scan_failed");return}
-  v.MatterCode=strings.TrimPrefix(storedCode,"matter_code:")
+ for rows.Next(){var v legalMatter
+  if err:=rows.Scan(&v.ID,&v.Status,&v.MatterCode,&v.CreatedAt,&v.UpdatedAt);err!=nil{writeError(w,500,"legal_queue_scan_failed");return}
   items=append(items,v)
  }
  if err:=rows.Err();err!=nil{writeError(w,500,"legal_queue_query_failed");return}
@@ -122,9 +119,8 @@ func(s *Server)updateLegalMatterStatus(w http.ResponseWriter,r *http.Request){
  var v legalMatter;var storedCode string
  err=tx.QueryRow(r.Context(),`UPDATE legal.matters SET status=$2,updated_at=now()
  WHERE id=$1::uuid
- RETURNING id::text,status,summary,created_at,updated_at`,id,in.Status).Scan(&v.ID,&v.Status,&storedCode,&v.CreatedAt,&v.UpdatedAt)
+ RETURNING id::text,status,matter_code,created_at,updated_at`,id,in.Status).Scan(&v.ID,&v.Status,&v.MatterCode,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,500,"legal_matter_update_failed");return}
- v.MatterCode=strings.TrimPrefix(storedCode,"matter_code:")
  if err=s.audit(r.Context(),tx,p,"update_status","legal_matter",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
  writeJSON(w,200,v)
 }
