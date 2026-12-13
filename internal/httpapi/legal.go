@@ -142,3 +142,49 @@ func legalCodeFromStored(value string)string{
  if legalMatterCodes[code]{return code}
  return "other"
 }
+
+
+type legalAssignmentInput struct { UserID string `json:"user_id"` }
+
+func(s *Server)assignLegalMatter(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ id:=r.PathValue("id")
+ if _,err:=uuid.Parse(id);err!=nil{writeError(w,400,"legal_matter_id_invalid");return}
+ if !s.authorize(p,"assign",authz.Resource{Type:"legal_matter",ID:id,TenantID:p.TenantID,Sensitivity:"standard"},"legal_assistance",false){
+  writeError(w,403,"legal_assignment_forbidden");return
+ }
+ r.Body=http.MaxBytesReader(w,r.Body,2<<10)
+ var in legalAssignmentInput
+ d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
+ if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
+ in.UserID=strings.TrimSpace(in.UserID)
+ if _,err:=uuid.Parse(in.UserID);err!=nil{writeError(w,400,"legal_advisor_id_invalid");return}
+
+ var veteranID string
+ err:=tx.QueryRow(r.Context(),`SELECT veteran_id::text FROM legal.matters
+ WHERE id=$1::uuid AND tenant_id=$2::uuid FOR UPDATE`,id,p.TenantID).Scan(&veteranID)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"legal_matter_not_found");return}
+ if err!=nil{writeError(w,500,"legal_matter_query_failed");return}
+
+ var eligible bool
+ err=tx.QueryRow(r.Context(),`SELECT EXISTS(
+ SELECT 1 FROM authz.identities i
+ JOIN authz.user_roles ur ON ur.user_id=i.user_id
+ JOIN authz.roles ro ON ro.id=ur.role_id
+ WHERE i.user_id=$1::uuid AND i.tenant_id=$2::uuid AND i.active=true
+ AND ro.code='legal_advisor' AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid)
+ )`,in.UserID,p.TenantID).Scan(&eligible)
+ if err!=nil{writeError(w,500,"legal_advisor_validation_failed");return}
+ if !eligible{writeError(w,422,"target_is_not_active_tenant_legal_advisor");return}
+
+ _,err=tx.Exec(r.Context(),`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active,valid_from,valid_until)
+ VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true,now(),NULL)
+ ON CONFLICT(veteran_id,user_id,relationship) DO UPDATE
+ SET active=true,valid_from=now(),valid_until=NULL,tenant_id=EXCLUDED.tenant_id`,veteranID,in.UserID,p.TenantID)
+ if err!=nil{writeError(w,403,"legal_assignment_record_denied");return}
+ tag,err:=tx.Exec(r.Context(),`UPDATE legal.matters SET assigned_to=$2::uuid,updated_at=now()
+ WHERE id=$1::uuid AND tenant_id=$3::uuid`,id,in.UserID,p.TenantID)
+ if err!=nil||tag.RowsAffected()!=1{writeError(w,500,"legal_matter_assignment_failed");return}
+ if err=s.audit(r.Context(),tx,p,"assign","legal_matter",id,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,map[string]string{"id":id,"assigned_to":in.UserID,"status":"assigned"})
+}
