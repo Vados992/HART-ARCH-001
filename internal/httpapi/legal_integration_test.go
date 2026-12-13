@@ -73,7 +73,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  coordinatorRead:=call(http.MethodGet,"/v1/legal/matters","fixture-coord-d","")
  if coordinatorRead.Code!=http.StatusForbidden||strings.Contains(coordinatorRead.Body.String(),matter.ID){t.Fatalf("coordinator must not receive general legal matter access: %d %s",coordinatorRead.Code,coordinatorRead.Body.String())}
 
- assignmentBody:="{\\"user_id\\":\\""+advisor.user+"\\"}"
+ assignmentBody:=`{"user_id":"`+advisor.user+`"}`
  assignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord-d",assignmentBody)
  if assignment.Code!=http.StatusOK{t.Fatalf("coordinator legal assignment failed: %d %s",assignment.Code,assignment.Body.String())}
  assigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
