@@ -48,6 +48,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/connectors/status",s.protect("administration",http.HandlerFunc(s.connectorStatus)))
  m.Handle("GET /v1/analytics/summary",s.protect("administration",http.HandlerFunc(s.analyticsSummary)))
  m.Handle("GET /v1/ai/navigation",s.protect("social_support",http.HandlerFunc(s.navigation)))
+ m.Handle("GET /v1/employment/opportunities",s.protect("employment_support",http.HandlerFunc(s.listEmploymentOpportunities)))
  return s.cors(m)
 }
 
