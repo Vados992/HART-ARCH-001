@@ -1,0 +1,8 @@
+-- Local development only. Production credentials must be generated and managed externally.
+CREATE ROLE hart_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD 'change-me-runtime-local-only';
+GRANT CONNECT ON DATABASE hart TO hart_runtime;
+GRANT USAGE ON SCHEMA public TO hart_runtime;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO hart_runtime;
+GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO hart_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE hart_admin IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO hart_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE hart_admin IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO hart_runtime;

@@ -3,21 +3,23 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: hart
-      POSTGRES_USER: hart
-      POSTGRES_PASSWORD: change-me-local-only
+      POSTGRES_USER: hart_admin
+      POSTGRES_PASSWORD: change-me-admin-local-only
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hart -d hart"]
+      test: ["CMD-SHELL", "pg_isready -U hart_admin -d hart"]
       interval: 5s
       timeout: 3s
       retries: 20
     volumes:
       - hart_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/bootstrap/dev-init.sql:/docker-entrypoint-initdb.d/10-hart-runtime.sql:ro
     networks: [hart-net]
   api:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgres://hart:change-me-local-only@postgres:5432/hart?sslmode=disable
+      DATABASE_URL: postgres://hart_runtime:change-me-runtime-local-only@postgres:5432/hart?sslmode=disable
+      MIGRATIONS_DATABASE_URL: postgres://hart_admin:change-me-admin-local-only@postgres:5432/hart?sslmode=disable
       PORT: "8080"
     depends_on:
       postgres:

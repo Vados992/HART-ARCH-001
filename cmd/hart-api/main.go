@@ -1,33 +1,21 @@
 package main
 
-import (
- "context"
- "errors"
- "log/slog"
- "net/http"
- "os"
- "os/signal"
- "syscall"
- "time"
-
+import(
+ "context";"errors";"log/slog";"net/http";"os";"os/signal";"syscall";"time"
  "github.com/Vados992/HART-ARCH-001/internal/auth"
  "github.com/Vados992/HART-ARCH-001/internal/config"
  "github.com/Vados992/HART-ARCH-001/internal/connectors"
  "github.com/Vados992/HART-ARCH-001/internal/httpapi"
  "github.com/Vados992/HART-ARCH-001/internal/store"
 )
-
-func main() {
- logger:=slog.New(slog.NewJSONHandler(os.Stdout,nil))
- cfg,err:=config.Load(); if err!=nil { logger.Error("configuration error","error",err); os.Exit(1) }
- ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM); defer cancel()
- db,err:=store.Open(ctx,cfg.DatabaseURL); if err!=nil {logger.Error("database startup failed","error",err);os.Exit(1)}; defer db.Close()
- if err:=store.Migrate(ctx,db);err!=nil{logger.Error("migration failed","error",err);os.Exit(1)}
- verifier:=auth.NewIntrospector(cfg,&http.Client{Timeout:5*time.Second})
- handler:=httpapi.New(db,verifier,connectors.FromEnv(),logger,cfg.CORSOrigin)
+func main(){
+ logger:=slog.New(slog.NewJSONHandler(os.Stdout,nil));cfg,err:=config.Load();if err!=nil{logger.Error("configuration error","error",err);os.Exit(1)}
+ ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
+ migrationDB,err:=store.Open(ctx,cfg.MigrationsDatabaseURL);if err!=nil{logger.Error("migration database startup failed","error",err);os.Exit(1)}
+ if err=store.Migrate(ctx,migrationDB);err!=nil{logger.Error("migration failed","error",err);migrationDB.Close();os.Exit(1)};migrationDB.Close()
+ db,err:=store.Open(ctx,cfg.DatabaseURL);if err!=nil{logger.Error("runtime database startup failed","error",err);os.Exit(1)};defer db.Close()
+ verifier:=auth.NewIntrospector(cfg,&http.Client{Timeout:5*time.Second});handler:=httpapi.New(db,verifier,connectors.FromEnv(),logger,cfg.CORSOrigin)
  srv:=&http.Server{Addr:":"+cfg.Port,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second}
- go func(){logger.Info("HART API listening","port",cfg.Port,"environment",cfg.Environment);if err:=srv.ListenAndServe();err!=nil&&!errors.Is(err,http.ErrServerClosed){logger.Error("server error","error",err);cancel()}}()
- <-ctx.Done()
- shutdown,cancelShutdown:=context.WithTimeout(context.Background(),10*time.Second);defer cancelShutdown()
- if err:=srv.Shutdown(shutdown);err!=nil{logger.Error("shutdown failed","error",err)}
+ go func(){logger.Info("HART API listening","port",cfg.Port,"environment",cfg.Environment);if e:=srv.ListenAndServe();e!=nil&&!errors.Is(e,http.ErrServerClosed){logger.Error("server error","error",e);cancel()}}()
+ <-ctx.Done();shutdown,cancelShutdown:=context.WithTimeout(context.Background(),10*time.Second);defer cancelShutdown();if e:=srv.Shutdown(shutdown);e!=nil{logger.Error("shutdown failed","error",e)}
 }
