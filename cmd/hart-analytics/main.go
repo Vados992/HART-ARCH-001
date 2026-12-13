@@ -24,7 +24,7 @@ func main(){
  var userID,tenantID string
  if err:=pool.QueryRow(ctx,`SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`,subject).Scan(&userID,&tenantID);err!=nil{logger.Error("analytics workload identity is not provisioned","error",err);os.Exit(1)}
  if !analytics.ValidServiceIdentity(subject,userID,tenantID){logger.Error("invalid analytics workload identity");os.Exit(1)}
- verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:subject,Purpose:"administration",RequestID:uuid.NewString()}
+ verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:subject,Purpose:"administration",Action:"aggregate_support_cases",RequestID:uuid.NewString()}
  count,err:=analytics.AggregateSupportCases(ctx,pool,verified);if err!=nil{logger.Error("aggregation failed","error",err);os.Exit(1)}
  logger.Info("tenant aggregate refresh complete","metric_groups",count,"tenant_id",tenantID)
 }
