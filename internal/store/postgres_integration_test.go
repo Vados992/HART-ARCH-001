@@ -58,6 +58,10 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  }
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.roles(code,description) VALUES('coordinator','Integration test coordinator') ON CONFLICT(code) DO NOTHING`);err!=nil{t.Fatal(err)}
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='coordinator'`,staff,tenantA);err!=nil{t.Fatal(err)}
+ profileTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:userA,TenantID:tenantA,ExternalSubject:subjectA,Purpose:"self_access",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=profileTx.Exec(ctx,`INSERT INTO veteran.profiles(user_id,tenant_id,display_name) VALUES($1::uuid,$2::uuid,'Veteran A')`,userA,tenantA);err!=nil{_ = profileTx.Rollback(ctx);t.Fatal(err)}
+ if err:=profileTx.Commit(ctx);err!=nil{t.Fatal(err)}
  for _,v:=range []struct{id,title,subject,user,tenant string}{{caseA,"Tenant A case",subjectA,userA,tenantA},{caseB,"Tenant B case",subjectB,userB,tenantB}} {
   seedTx,err:=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"case_management",RequestID:uuid.NewString()})
   if err!=nil{t.Fatal(err)}
