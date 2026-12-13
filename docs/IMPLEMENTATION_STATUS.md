@@ -1,24 +1,31 @@
 # Implementation status — feature/hart-platform-completion
 
 ## Implemented in this branch
-- Initial backend and PostgreSQL migration foundation.
-- Domain schemas and initial RLS policies for selected domains.
-- Role-specific Ukrainian web interface prototype (demo roles are not authorization).
-- ABAC policy evaluator package at `internal/authz`, with deny-by-default decisions, tenant isolation, ownership/assignment checks, purpose limitation, step-up authentication for sensitive access, and explicit clinical/psychological separation.
-- Unit tests for tenant isolation, purpose mismatch, assignment, sensitive-role separation, self-service read-only access and default-deny behavior.
-- CI workflow now includes Go unit tests and `go vet`, alongside web build and secret scanning.
+- Initial backend and PostgreSQL migration foundation with domain schemas.
+- Role-specific web interface prototype; role switching is demonstrative and is not an authorization control.
+- Deny-by-default ABAC policy evaluator in `internal/authz/policy.go`.
+- Unit tests for tenant isolation, assignment and purpose constraints, sensitive-data role separation, self-service read-only access and default-deny behavior.
+- `VerifiedContext` validation and `BeginScopedTx` helper in `internal/authz/transaction.go`. It validates UUID subject/tenant identifiers and an allow-listed purpose, then sets user, tenant, purpose, request ID and step-up values transaction-locally with PostgreSQL `set_config(..., true)`.
+- Migration `004_request_scoped_abac_rls.sql` adds explicit veteran-to-staff assignments and tightens selected clinical, psychological, recovery, social and legal RLS policies around tenant, purpose and assignment.
+- CI workflow runs Go tests, `go vet`, web build and secret scanning.
 - Integration contracts, production readiness gates, mobile security contract, AI boundary and backup script.
 
+## Important integration boundary
+The ABAC evaluator and scoped-transaction helper are implemented as reusable building blocks, but they are **not yet wired into every HTTP middleware/handler or every protected database operation**. The caller must construct `VerifiedContext` only from validated identity-provider claims and server-side authorization state. Purpose and step-up must never be accepted directly from client-supplied headers or request bodies. The helper does not itself authenticate a user, validate a treatment relationship, or prove that every handler uses the transaction.
+
+Migration 004 has been authored but has not been applied to a live PostgreSQL instance in this workflow. RLS behavior, SQL privileges, SECURITY DEFINER ownership/search_path, and policy recursion must be validated with a real PostgreSQL integration test suite before relying on these policies.
+
 ## Still incomplete
-- ABAC evaluator is not yet wired into HTTP request middleware or resource handlers.
-- Verified tenant, assurance and purpose claims are not yet bound to PostgreSQL transaction-local context.
-- Existing RLS policies require a security review and alignment with the verified request context; negative database integration tests are not yet present.
-- Business workflows and CRUD/API coverage for all 12 modules are incomplete.
+- Authentication middleware must produce an immutable verified principal from the configured token introspection/identity provider.
+- ABAC evaluation must be invoked for every protected API operation, with resource attributes loaded under a safe tenant scope.
+- Every protected DB operation must use the scoped transaction; no unscoped pool query may bypass RLS.
+- Add PostgreSQL integration tests for cross-tenant access, unassigned staff, purpose mismatch, step-up absence, role separation, INSERT/UPDATE WITH CHECK behavior, transaction context reset/connection reuse, and privilege escalation.
+- Complete business workflows and CRUD/API coverage for all 12 modules.
 - Native mobile application is not implemented.
 - Analytics ingestion, aggregation pipeline and dashboards are not implemented.
 - AI service is not deployed; only safe-use boundaries are documented.
 - Government provider adapters are not connected; official specifications, legal basis, agreements and credentials are required.
-- Production KMS/HSM, immutable external audit sink, tested PITR/restore, deployment automation, observability and independent penetration testing remain outstanding.
+- Production KMS/HSM, immutable external audit sink, tested PITR/restore, deployment automation, observability, load testing and independent penetration testing remain outstanding.
 
 ## Safety and deployment status
-This branch is an incremental engineering foundation, not a complete or production-approved platform. The standalone ABAC package is not an enforcement boundary until it is integrated into every protected API operation and matched by PostgreSQL RLS. Use synthetic data only. Do not process real veteran, medical or psychological records.
+This branch is an incremental engineering foundation, not a complete or production-approved platform. Do not process real veteran, medical or psychological records. Use synthetic data only until legal, security, clinical governance, integration and operational gates have been independently completed.
