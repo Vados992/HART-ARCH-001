@@ -38,6 +38,7 @@ func NewGateway(cfg ProviderConfig)(*Gateway,error){
  if strings.TrimSpace(cfg.Name)==""||cfg.ClientID==""||cfg.ClientSecret==""{return nil,errors.New("provider identity and OAuth credentials are required")}
  base,err:=url.ParseRequestURI(cfg.BaseURL);if err!=nil||base.Scheme!="https"||base.Host==""||base.User!=nil||base.RawQuery!=""||base.Fragment!=""{return nil,errors.New("provider base URL must be HTTPS and contain no query or fragment")}
  token,err:=url.ParseRequestURI(cfg.TokenURL);if err!=nil||token.Scheme!="https"||token.Host==""||token.User!=nil||token.Fragment!=""{return nil,errors.New("provider token URL must be HTTPS and contain no fragment")}
+ base.Path=strings.TrimRight(base.Path,"/")+"/"
  client:=&http.Client{Timeout:10*time.Second}
  if cfg.HTTPClient!=nil{client=cfg.HTTPClient.Clone()}
  // Provider redirects are never followed: a redirect could otherwise turn a trusted
