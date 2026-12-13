@@ -33,15 +33,16 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  type identity struct{subject,user,profile string}
  veteran:=identity{"legal-veteran-"+uuid.NewString(),uuid.NewString(),uuid.NewString()}
  advisor:=identity{"legal-advisor-"+uuid.NewString(),uuid.NewString(),""}
+ coordinator:=identity{"legal-coordinator-"+uuid.NewString(),uuid.NewString(),""}
  outsider:=identity{"legal-outsider-"+uuid.NewString(),uuid.NewString(),""}
- for _,v:=range []identity{veteran,advisor,outsider}{
+ for _,v:=range []identity{veteran,advisor,coordinator,outsider}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,tenant);err!=nil{t.Fatal(err)}
  }
  profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:veteran.user,TenantID:tenant,ExternalSubject:veteran.subject,Purpose:"self_access",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if _,err:=profileTx.Exec(ctx,`INSERT INTO veteran.profiles(id,user_id,tenant_id,display_name,preferred_language) VALUES($1::uuid,$2::uuid,$3::uuid,'Legal Test Veteran','en')`,veteran.profile,veteran.user,tenant);err!=nil{_ = profileTx.Rollback(ctx);t.Fatal(err)}
  if err:=profileTx.Commit(ctx);err!=nil{t.Fatal(err)}
- for _,role:=range []struct{user,code string}{{veteran.user,"veteran"},{advisor.user,"legal_advisor"}}{
+ for _,role:=range []struct{user,code string}{{veteran.user,"veteran"},{advisor.user,"legal_advisor"},{coordinator.user,"coordinator"}}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.roles(code,description) VALUES($1,$1) ON CONFLICT(code) DO NOTHING`,role.code);err!=nil{t.Fatal(err)}
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code=$3 ON CONFLICT DO NOTHING`,role.user,tenant,role.code);err!=nil{t.Fatal(err)}
  }
@@ -70,7 +71,10 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  unassigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if unassigned.Code!=http.StatusOK||strings.Contains(unassigned.Body.String(),matter.ID){t.Fatalf("unassigned advisor saw legal matter: %d %s",unassigned.Code,unassigned.Body.String())}
 
- if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance')`,veteran.profile,advisor.user,tenant);err!=nil{t.Fatal(err)}
+ assignmentTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinator.user,TenantID:tenant,ExternalSubject:coordinator.subject,Purpose:"case_management",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=assignmentTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance')`,veteran.profile,advisor.user,tenant);err!=nil{_ = assignmentTx.Rollback(ctx);t.Fatal(err)}
+ if err:=assignmentTx.Commit(ctx);err!=nil{t.Fatal(err)}
  assignTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:veteran.user,TenantID:tenant,ExternalSubject:veteran.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if _,err:=assignTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisor.user);err!=nil{_ = assignTx.Rollback(ctx);t.Fatal(err)}
