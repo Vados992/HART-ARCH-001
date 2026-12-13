@@ -177,6 +177,9 @@ func(s *Server)assignLegalMatter(w http.ResponseWriter,r *http.Request){
  if err!=nil{writeError(w,500,"legal_advisor_validation_failed");return}
  if !eligible{writeError(w,422,"target_is_not_active_tenant_legal_advisor");return}
 
+ if _,err=tx.Exec(r.Context(),`UPDATE authz.veteran_assignments SET active=false,valid_until=now()
+ WHERE veteran_id=$1::uuid AND tenant_id=$2::uuid AND relationship='legal_assistance' AND active=true AND user_id<>$3::uuid`,veteranID,p.TenantID,in.UserID);err!=nil{writeError(w,403,"legal_assignment_revoke_denied");return}
+
  _,err=tx.Exec(r.Context(),`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active,valid_from,valid_until)
  VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true,now(),NULL)
  ON CONFLICT(veteran_id,user_id,relationship) DO UPDATE
