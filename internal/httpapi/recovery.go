@@ -101,7 +101,7 @@ func(s *Server)updateRecoveryPlanStatus(w http.ResponseWriter,r *http.Request){
 func validateRecoveryGoals(goals []string)error{
  if len(goals)==0||len(goals)>9{return errors.New("one to nine goal codes required")}
  seen:=map[string]bool{}
- for _,goal:=range goals{goal=strings.TrimSpace(goal);if !recoveryGoalCodes[goal]||seen[goal]{return errors.New("unsupported or duplicate recovery goal")};seen[goal]=true}
+ for _,goal:=range goals{if goal!=strings.TrimSpace(goal)||!recoveryGoalCodes[goal]||seen[goal]{return errors.New("unsupported or duplicate recovery goal")};seen[goal]=true}
  return nil
 }
 func validRecoveryTransition(current,next string)bool{
