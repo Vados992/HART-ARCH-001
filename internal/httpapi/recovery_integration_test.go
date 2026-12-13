@@ -76,6 +76,24 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
+ publisherTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:publisherUser,TenantID:a.tenant,ExternalSubject:publisherSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ var opportunityID,draftOpportunityID string
+ err=publisherTx.QueryRow(ctx,`INSERT INTO employment.opportunities(tenant_id,title,description,active)
+ VALUES($1::uuid,'Community Outreach Coordinator','Support community services and referrals.',false) RETURNING id::text`,a.tenant).Scan(&opportunityID)
+ if err!=nil{_ = publisherTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=publisherTx.Exec(ctx,`UPDATE employment.opportunities SET active=true WHERE id=$1::uuid`,opportunityID);err!=nil{_ = publisherTx.Rollback(ctx);t.Fatal(err)}
+ if err:=publisherTx.QueryRow(ctx,`INSERT INTO employment.opportunities(tenant_id,title,description,active)
+ VALUES($1::uuid,'Draft Opportunity','Not yet published.',false) RETURNING id::text`,a.tenant).Scan(&draftOpportunityID);err!=nil{_ = publisherTx.Rollback(ctx);t.Fatal(err)}
+ if err:=publisherTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ deniedOpportunityTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:a.user,TenantID:a.tenant,ExternalSubject:a.subject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=deniedOpportunityTx.Exec(ctx,`INSERT INTO employment.opportunities(tenant_id,title,description,active) VALUES($1::uuid,'Untrusted Posting','',false)`,a.tenant);err==nil{_ = deniedOpportunityTx.Rollback(ctx);t.Fatal("veteran must not publish employment opportunities")}
+ _=deniedOpportunityTx.Rollback(ctx)
+ deniedPublisherTenantTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:publisherUser,TenantID:a.tenant,ExternalSubject:publisherSubject,Purpose:"administration",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=deniedPublisherTenantTx.Exec(ctx,`UPDATE employment.opportunities SET tenant_id=$2::uuid WHERE id=$1::uuid`,opportunityID,b.tenant);err==nil{_ = deniedPublisherTenantTx.Rollback(ctx);t.Fatal("publisher must not change opportunity tenant")}
+ _=deniedPublisherTenantTx.Rollback(ctx)
  partnerTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  var organizationID string
