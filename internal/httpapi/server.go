@@ -34,6 +34,8 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",s.health); m.HandleFunc("GET /readyz",s.ready)
  m.Handle("GET /v1/me",s.protect("self_access",http.HandlerFunc(s.me)))
+ m.Handle("GET /v1/profile",s.protect("self_access",http.HandlerFunc(s.getProfile)))
+ m.Handle("PUT /v1/profile",s.protect("self_access",http.HandlerFunc(s.updateProfile)))
  m.Handle("GET /v1/cases",s.protect("case_management",http.HandlerFunc(s.listCases)))
  m.Handle("POST /v1/cases",s.protect("case_management",http.HandlerFunc(s.createCase)))
  m.Handle("GET /v1/connectors/status",s.protect("administration",http.HandlerFunc(s.connectorStatus)))
@@ -92,6 +94,40 @@ func(s *Server)me(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r)
 type caseInput struct{Title string `json:"title"`;Description string `json:"description"`;Category string `json:"category"`}
 type caseItem struct{ID string `json:"id"`;Title string `json:"title"`;Description string `json:"description"`;Category string `json:"category"`;Status string `json:"status"`;CreatedBy string `json:"created_by"`;AssignedTo *string `json:"assigned_to"`;CreatedAt time.Time `json:"created_at"`;UpdatedAt time.Time `json:"updated_at"`;TenantID string `json:"-"`;AssignedViaCase bool `json:"-"`}
 const columns=`id::text,title,description,category,status,created_by,assigned_to,created_at,updated_at,tenant_id::text`
+
+type profileInput struct { DisplayName string `json:"display_name"`; PreferredLanguage string `json:"preferred_language"` }
+type profileView struct { ID string `json:"id"`; DisplayName string `json:"display_name"`; PreferredLanguage string `json:"preferred_language"`; CreatedAt time.Time `json:"created_at"` }
+func(s *Server)getProfile(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ resource:=authz.Resource{Type:"veteran_profile",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"}
+ if !s.authorize(p,"read",resource,"self_access",false){writeError(w,403,"abac_denied");return}
+ var v profileView
+ err:=tx.QueryRow(r.Context(),`SELECT id::text,display_name,preferred_language,created_at FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid`,p.UserID,p.TenantID).Scan(&v.ID,&v.DisplayName,&v.PreferredLanguage,&v.CreatedAt)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"profile_not_found");return}
+ if err!=nil{writeError(w,500,"profile_query_failed");return}
+ if err=s.audit(r.Context(),tx,p,"read","veteran_profile",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,v)
+}
+func(s *Server)updateProfile(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ if !s.authorize(p,"update",authz.Resource{Type:"veteran_profile",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"self_access",false){writeError(w,403,"abac_denied");return}
+ r.Body=http.MaxBytesReader(w,r.Body,8<<10)
+ var in profileInput
+ d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
+ if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
+ in.DisplayName=strings.TrimSpace(in.DisplayName);in.PreferredLanguage=strings.TrimSpace(in.PreferredLanguage)
+ if len(in.DisplayName)<2||len(in.DisplayName)>120{writeError(w,400,"display_name_invalid");return}
+ switch in.PreferredLanguage{case "uk","en","es","pt","ru":default:writeError(w,400,"preferred_language_invalid");return}
+ var v profileView
+ err:=tx.QueryRow(r.Context(),`INSERT INTO veteran.profiles(user_id,tenant_id,display_name,preferred_language)
+ VALUES($1::uuid,$2::uuid,$3,$4)
+ ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name,preferred_language=EXCLUDED.preferred_language
+ RETURNING id::text,display_name,preferred_language,created_at`,p.UserID,p.TenantID,in.DisplayName,in.PreferredLanguage).Scan(&v.ID,&v.DisplayName,&v.PreferredLanguage,&v.CreatedAt)
+ if err!=nil{writeError(w,403,"profile_write_denied");return}
+ if err=s.audit(r.Context(),tx,p,"update","veteran_profile",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,v)
+}
+
 func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};rows,e:=tx.Query(r.Context(),`SELECT `+columns+`, EXISTS(SELECT 1 FROM authz.case_assignments ca WHERE ca.case_id=support_cases.id AND ca.user_id=authz.current_user_id() AND ca.tenant_id=authz.current_tenant_id() AND ca.active=true) FROM support_cases ORDER BY updated_at DESC LIMIT 500`);if e!=nil{writeError(w,500,"case_query_failed");return};defer rows.Close();items:=[]caseItem{};for rows.Next(){var v caseItem;if e:=rows.Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt,&v.TenantID,&v.AssignedViaCase);e!=nil{writeError(w,500,"case_scan_failed");return}
   resource:=authz.Resource{Type:"support_case",ID:v.ID,TenantID:v.TenantID,Sensitivity:"standard"}
   if v.CreatedBy==p.Subject{resource.OwnerID=p.UserID}
