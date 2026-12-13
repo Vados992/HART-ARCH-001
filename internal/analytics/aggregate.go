@@ -28,21 +28,21 @@ func AggregateSupportCases(ctx context.Context,pool *pgxpool.Pool,verified authz
 
  day:=time.Now().UTC().Format("2006-01-02")
  if _,err:=tx.Exec(ctx,`DELETE FROM analytics.tenant_aggregate_metrics WHERE tenant_id=authz.current_tenant_id() AND metric_date=$1::date AND metric_code='support_case_count'`,day);err!=nil{return 0,fmt.Errorf("clear previous aggregate: %w",err)}
- rows,err:=tx.Query(ctx,`SELECT category,status,count(*)::bigint
+ rows,err:=tx.Query(ctx,`SELECT category,status,count(*)::bigint,count(DISTINCT created_by)::integer
  FROM support_cases
  GROUP BY category,status
- HAVING count(*)>=5
+ HAVING count(DISTINCT created_by)>=5
  ORDER BY category,status`)
  if err!=nil{return 0,err}
- type metric struct{category,status string;count int64}
+ type metric struct{category,status string;count int64;cohort int32}
  metrics:=[]metric{}
- for rows.Next(){var m metric;if err:=rows.Scan(&m.category,&m.status,&m.count);err!=nil{rows.Close();return 0,err};metrics=append(metrics,m)}
+ for rows.Next(){var m metric;if err:=rows.Scan(&m.category,&m.status,&m.count,&m.cohort);err!=nil{rows.Close();return 0,err};metrics=append(metrics,m)}
  err=rows.Err();rows.Close();if err!=nil{return 0,err}
  for _,m:=range metrics{
   _,err=tx.Exec(ctx,`INSERT INTO analytics.tenant_aggregate_metrics(tenant_id,metric_date,metric_code,dimension,metric_value,cohort_size)
-  VALUES(authz.current_tenant_id(),$1::date,'support_case_count',jsonb_build_object('category',$2::text,'status',$3::text),$4::bigint,$4::integer)
+  VALUES(authz.current_tenant_id(),$1::date,'support_case_count',jsonb_build_object('category',$2::text,'status',$3::text),$4::bigint,$5::integer)
   ON CONFLICT(tenant_id,metric_date,metric_code,dimension)
-  DO UPDATE SET metric_value=EXCLUDED.metric_value,cohort_size=EXCLUDED.cohort_size,refreshed_at=now()`,day,m.category,m.status,m.count)
+  DO UPDATE SET metric_value=EXCLUDED.metric_value,cohort_size=EXCLUDED.cohort_size,refreshed_at=now()`,day,m.category,m.status,m.count,m.cohort)
   if err!=nil{return 0,fmt.Errorf("write aggregate metric: %w",err)}
  }
  _,err=tx.Exec(ctx,`INSERT INTO audit_events(actor_subject,action,resource_type,resource_id,request_id,tenant_id)
