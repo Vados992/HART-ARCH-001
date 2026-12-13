@@ -69,6 +69,7 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
   if action=="assign" && (has("coordinator")||has("admin")) { return allow("tenant_case_assignment") }
   if (action=="read"||action=="update") && (has("coordinator")||has("admin")) { return allow("tenant_case_coordination") }
  }
+ if r.Type=="legal_matter" && action=="assign" && c.Purpose=="legal_assistance" && (has("coordinator")||has("admin")) { return allow("tenant_legal_matter_assignment") }
  if r.Type=="legal_matter" {
   if c.Purpose!="legal_assistance" { return deny("legal_matter_requires_legal_assistance_purpose") }
   if self && (action=="read"||action=="create"||action=="update") { return allow("veteran_own_legal_matter") }
