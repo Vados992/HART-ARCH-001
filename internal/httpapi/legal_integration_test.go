@@ -48,7 +48,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   var subject string
-  switch r.Form.Get("token"){case "legal-veteran-token":subject=veteran.subject;case "legal-advisor-token":subject=advisor.subject;case "legal-outsider-token":subject=outsider.subject}
+  switch r.Form.Get("token"){case "fixture-vet-a":subject=veteran.subject;case "fixture-law-b":subject=advisor.subject;case "fixture-other-c":subject=outsider.subject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
@@ -60,28 +60,28 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
- created:=call(http.MethodPost,"/v1/legal/matters","legal-veteran-token",`{"matter_code":"employment_rights"}`)
+ created:=call(http.MethodPost,"/v1/legal/matters","fixture-vet-a",`{"matter_code":"employment_rights"}`)
  if created.Code!=http.StatusCreated{t.Fatalf("veteran legal intake failed: %d %s",created.Code,created.Body.String())}
  var matter legalMatter
  if err:=json.Unmarshal(created.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
  if matter.Status!="submitted"||matter.ID==""{t.Fatalf("unexpected legal matter: %+v",matter)}
- listed:=call(http.MethodGet,"/v1/legal/matters","legal-veteran-token","")
+ listed:=call(http.MethodGet,"/v1/legal/matters","fixture-vet-a","")
  if listed.Code!=http.StatusOK||!strings.Contains(listed.Body.String(),matter.ID){t.Fatalf("veteran could not list own legal matter: %d %s",listed.Code,listed.Body.String())}
- unassigned:=call(http.MethodGet,"/v1/legal/assigned","legal-advisor-token","")
+ unassigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if unassigned.Code!=http.StatusOK||strings.Contains(unassigned.Body.String(),matter.ID){t.Fatalf("unassigned advisor saw legal matter: %d %s",unassigned.Code,unassigned.Body.String())}
 
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance')`,veteran.profile,advisor.user,tenant);err!=nil{t.Fatal(err)}
  if _,err:=migrator.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisor.user);err!=nil{t.Fatal(err)}
- assigned:=call(http.MethodGet,"/v1/legal/assigned","legal-advisor-token","")
+ assigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if assigned.Code!=http.StatusOK||!strings.Contains(assigned.Body.String(),matter.ID){t.Fatalf("assigned advisor cannot see matter: %d %s",assigned.Code,assigned.Body.String())}
- advanced:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-advisor-token",`{"status":"under_review"}`)
+ advanced:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law-b",`{"status":"under_review"}`)
  if advanced.Code!=http.StatusOK{t.Fatalf("assigned advisor could not advance matter: %d %s",advanced.Code,advanced.Body.String())}
- withdrawnTooEarly:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-veteran-token",`{"status":"withdrawn"}`)
+ withdrawnTooEarly:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-vet-a",`{"status":"withdrawn"}`)
  if withdrawnTooEarly.Code!=http.StatusConflict{t.Fatalf("veteran should not withdraw while under review: %d %s",withdrawnTooEarly.Code,withdrawnTooEarly.Body.String())}
- awaiting:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-advisor-token",`{"status":"awaiting_information"}`)
+ awaiting:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law-b",`{"status":"awaiting_information"}`)
  if awaiting.Code!=http.StatusOK{t.Fatalf("advisor awaiting-information transition failed: %d %s",awaiting.Code,awaiting.Body.String())}
- withdrawn:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-veteran-token",`{"status":"withdrawn"}`)
+ withdrawn:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-vet-a",`{"status":"withdrawn"}`)
  if withdrawn.Code!=http.StatusOK{t.Fatalf("veteran withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
- outsiderAccess:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-outsider-token",`{"status":"resolved"}`)
+ outsiderAccess:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-other-c",`{"status":"resolved"}`)
  if outsiderAccess.Code!=http.StatusNotFound{t.Fatalf("unrelated identity should not access matter: %d %s",outsiderAccess.Code,outsiderAccess.Body.String())}
 }
