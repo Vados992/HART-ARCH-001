@@ -2,9 +2,10 @@
 
 ## Runtime and migration identities
 
-HART uses two database identities:
+HART uses separate runtime, analytics and migration database identities:
 
 - `hart_runtime`: the API connection. It must be `NOSUPERUSER`, `NOBYPASSRLS`, and must not own protected tables. Migration 006 grants only the operations currently required by the API.
+- hart_analytics: a separate non-superuser workload login. It can read approved tenant-scoped case aggregates and refresh only the aggregate metrics table. It must not own protected tables or have BYPASSRLS.
 - Migration owner: a separate deployment identity that owns the schemas/tables and applies versioned migrations. It must not be exposed to the API process.
 
 The local Compose bootstrap uses `hart_migrator` as the PostgreSQL initialization user for convenience. This local bootstrap user is privileged and is **not** a production role template. In production, provision a dedicated non-superuser migration owner with schema ownership and the minimum DDL privileges required by the migration set.
@@ -39,6 +40,6 @@ Migration 006 grants the runtime role access to the identity mapping and role ca
 
 - The API uses hart_runtime and has SELECT-only access to analytics.tenant_aggregate_metrics.
 - The scheduled aggregation process uses a separate hart_analytics database login. It can read tenant-scoped support cases under the analytics_service RLS policy, refresh only aggregate metrics and append its own audit event. It is not a table owner, superuser or BYPASSRLS role.
-- Provision a separate active authz identity for the analytics workload subject in each tenant and assign the analytics_service application role. The analytics command handles one tenant identity per invocation.
+- Provision a separate active authz identity for the analytics workload subject in each tenant and assign the analytics_service application role. The analytics command handles one tenant identity per invocation. The partner_verifier application role is not a database login; it is a tenant-scoped role that may create unverified partner records and update only registry fields including verification state. It is not assigned to ordinary administrators.
 - Inject the hart_analytics database URL and HART_ANALYTICS_SUBJECT only into the analytics CronJob. Never expose these values to the API Deployment.
 - Migration 017 expects hart_analytics to be provisioned before migrations run. Local Compose provisions it through the init script; CI creates an ephemeral non-superuser role; production provisioning must create it through the managed database control plane.
