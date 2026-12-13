@@ -83,5 +83,5 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  withdrawn:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-veteran-token",`{"status":"withdrawn"}`)
  if withdrawn.Code!=http.StatusOK{t.Fatalf("veteran withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
  outsiderAccess:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-outsider-token",`{"status":"resolved"}`)
- if outsiderAccess.Code!=http.Status404{t.Fatalf("unrelated identity should not access matter: %d %s",outsiderAccess.Code,outsiderAccess.Body.String())}
+ if outsiderAccess.Code!=http.StatusNotFound{t.Fatalf("unrelated identity should not access matter: %d %s",outsiderAccess.Code,outsiderAccess.Body.String())}
 }
