@@ -75,4 +75,16 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if outsider.Code!=http.StatusNotFound{t.Fatalf("cross-tenant plan should be hidden: %d %s",outsider.Code,outsider.Body.String())}
  outsiderList:=call(http.MethodGet,"/v1/recovery/plans","recovery-token-b","")
  if outsiderList.Code!=http.StatusOK||strings.Contains(outsiderList.Body.String(),plan.ID){t.Fatalf("cross-tenant plan leaked: %d %s",outsiderList.Code,outsiderList.Body.String())}
+
+ socialCreated:=call(http.MethodPost,"/v1/social/applications","recovery-token-a",`{"service_code":"benefits_navigation"}`)
+ if socialCreated.Code!=http.StatusCreated{t.Fatalf("social application create failed: %d %s",socialCreated.Code,socialCreated.Body.String())}
+ var application socialApplication
+ if err:=json.Unmarshal(socialCreated.Body.Bytes(),&application);err!=nil{t.Fatal(err)}
+ if application.Status!="submitted"||application.ServiceCode!="benefits_navigation"{t.Fatalf("unexpected social application: %+v",application)}
+ socialList:=call(http.MethodGet,"/v1/social/applications","recovery-token-a","")
+ if socialList.Code!=http.StatusOK||!strings.Contains(socialList.Body.String(),application.ID){t.Fatalf("social application list failed: %d %s",socialList.Code,socialList.Body.String())}
+ withdrawn:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ if withdrawn.Code!=http.StatusOK{t.Fatalf("social application withdrawal failed: %d %s",withdrawn.Code,withdrawn.Body.String())}
+ repeatedWithdrawal:=call(http.MethodPatch,"/v1/social/applications/"+application.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ if repeatedWithdrawal.Code!=http.StatusConflict{t.Fatalf("repeated withdrawal should be rejected: %d %s",repeatedWithdrawal.Code,repeatedWithdrawal.Body.String())}
 }
