@@ -36,7 +36,7 @@ WITH CHECK (
  AND (authz.has_role('coordinator') OR authz.has_role('admin'))
 );
 GRANT SELECT,INSERT,UPDATE ON TABLE authz.veteran_assignments TO hart_runtime;
-COMMIT;DROP POLICY IF EXISTS legal_matter_coordinator_assign ON legal.matters;
+DROP POLICY IF EXISTS legal_matter_coordinator_assign ON legal.matters;
 DROP POLICY IF EXISTS legal_coordinator_assignment_select_scope ON legal.matters;
 DROP POLICY IF EXISTS legal_coordinator_assignment_update_scope ON legal.matters;
 CREATE POLICY legal_coordinator_assignment_select_scope ON legal.matters
@@ -59,4 +59,4 @@ WITH CHECK (
  AND authz.current_action()='assign_legal_matter'
  AND (authz.has_role('coordinator') OR authz.has_role('admin'))
 );
-
+COMMIT;
