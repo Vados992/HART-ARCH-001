@@ -24,7 +24,7 @@ Allowed role codes are defined by the authz.roles catalogue and subsequent role 
 
 ## Partner registry verification
 
-The partner_verifier role is separate from admin. It may create unverified partner registry entries and update their verification state through tenant-scoped database transactions. Ordinary veterans, coordinators and administrators cannot mark a partner verified. There is no public partner-onboarding or verification endpoint in this release. Every verification action must be performed through the approved trusted process and recorded in an auditable change record.
+The partner_verifier role is separate from admin. It may create unverified partner registry entries and update their verification state through tenant-scoped database transactions. Ordinary veterans, coordinators and administrators cannot mark a partner verified. There is no public partner-onboarding or verification endpoint in this release. Every verification action must be performed through the approved trusted process and recorded in an auditable change record. The opportunity_publisher role is a separate trusted application role that may create draft employment opportunities and activate/update registry fields within its tenant; tenant ownership is immutable. Neither role is assigned through a public API.
 
 ## Request behavior
 
