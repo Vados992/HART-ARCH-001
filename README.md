@@ -12,6 +12,8 @@ Runnable Go API foundation, PostgreSQL schema/migrations, OAuth 2.0 RFC 7662 tok
 cp .env.example .env
 docker compose up --build
 ```
+For native Go development, run `go mod tidy` once, then `go test ./...` and `go run ./cmd/hart-api`.
+
 Check `GET http://localhost:8080/healthz` and `GET /readyz`.
 
 Protected endpoints require an access token validated by the configured RFC 7662 introspection service. If identity integration is not configured, protected routes fail closed with HTTP 503.
