@@ -39,6 +39,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/cases",s.protect("case_management",http.HandlerFunc(s.listCases)))
  m.Handle("POST /v1/cases",s.protect("case_management",http.HandlerFunc(s.createCase)))
  m.Handle("GET /v1/connectors/status",s.protect("administration",http.HandlerFunc(s.connectorStatus)))
+ m.Handle("GET /v1/analytics/summary",s.protect("administration",http.HandlerFunc(s.analyticsSummary)))
  return s.cors(m)
 }
 
@@ -137,6 +138,23 @@ func(s *Server)listCases(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=g
   if !s.authorize(p,"read",resource,"case_management",false){writeError(w,403,"abac_denied");return}
   items=append(items,v)};if e=rows.Err();e!=nil{writeError(w,500,"case_query_failed");return};if e=s.audit(r.Context(),tx,p,"list","support_case","",p.RequestID);e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":items})}
 func(s *Server)createCase(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if e:=s.ensureUser(r.Context(),tx,p.Subject);e!=nil{writeError(w,500,"user_initialization_failed");return};r.Body=http.MaxBytesReader(w,r.Body,16<<10);var in caseInput;d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(&in);e!=nil{writeError(w,400,"invalid_json");return};in.Title=strings.TrimSpace(in.Title);in.Description=strings.TrimSpace(in.Description);in.Category=strings.TrimSpace(in.Category);if len(in.Title)<3||len(in.Title)>180||len(in.Description)>5000||!validCategory(in.Category){writeError(w,400,"validation_failed");return};id:=uuid.New();if !s.authorize(p,"create",authz.Resource{Type:"support_case",TenantID:p.TenantID,OwnerID:p.UserID,Sensitivity:"standard"},"case_management",false){writeError(w,403,"abac_denied");return};var v caseItem;e:=tx.QueryRow(r.Context(),`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1,$2,$3,$4,$5,$6::uuid) RETURNING `+columns,id,in.Title,in.Description,in.Category,p.Subject,p.TenantID).Scan(&v.ID,&v.Title,&v.Description,&v.Category,&v.Status,&v.CreatedBy,&v.AssignedTo,&v.CreatedAt,&v.UpdatedAt,&v.TenantID);if e!=nil{writeError(w,403,"case_create_denied");return};if e=s.audit(r.Context(),tx,p,"create","support_case",v.ID,p.RequestID);e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,201,v)}
+func(s *Server)analyticsSummary(w http.ResponseWriter,r *http.Request){
+ p,tx:=getP(r),getTx(r)
+ if !s.authorize(p,"read",authz.Resource{Type:"analytics_summary",TenantID:p.TenantID,Sensitivity:"standard"},"administration",false){writeError(w,403,"forbidden");return}
+ rows,err:=tx.Query(r.Context(),`SELECT metric_date::text,metric_code,dimension,metric_value,cohort_size
+ FROM analytics.tenant_aggregate_metrics
+ WHERE tenant_id=authz.current_tenant_id() AND metric_date>=current_date-30
+ ORDER BY metric_date DESC,metric_code,dimension`)
+ if err!=nil{writeError(w,500,"analytics_query_failed");return}
+ defer rows.Close()
+ type metric struct{Date string `json:"date"`;Code string `json:"code"`;Dimension map[string]any `json:"dimension"`;Value int64 `json:"value"`;CohortSize int `json:"cohort_size"`}
+ items:=[]metric{}
+ for rows.Next(){var v metric;if err:=rows.Scan(&v.Date,&v.Code,&v.Dimension,&v.Value,&v.CohortSize);err!=nil{writeError(w,500,"analytics_scan_failed");return};items=append(items,v)}
+ if err:=rows.Err();err!=nil{writeError(w,500,"analytics_query_failed");return}
+ if err:=s.audit(r.Context(),tx,p,"read","analytics_summary","",p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
+ writeJSON(w,200,map[string]any{"items":items,"privacy_threshold":5})
+}
+
 func(s *Server)connectorStatus(w http.ResponseWriter,r *http.Request){p:=getP(r);tx:=getTx(r);if !s.authorize(p,"read",authz.Resource{Type:"connector_status",TenantID:p.TenantID,Sensitivity:"standard"},"administration",false){writeError(w,403,"forbidden");return};if e:=s.audit(r.Context(),tx,p,"read","connector_status","",p.RequestID);e!=nil{writeError(w,500,"audit_write_failed");return};writeJSON(w,200,map[string]any{"items":s.connectors.Status(),"note":"Configuration only; provider access is not verified."})}
 func(s *Server)authorize(p requestPrincipal,action string,r authz.Resource,purpose string,stepUp bool)bool{
  d:=authz.Evaluate(authz.Subject{ID:p.UserID,TenantID:p.TenantID,Roles:p.Roles},action,r,authz.RequestContext{Purpose:purpose,StepUpAuthenticated:stepUp})
