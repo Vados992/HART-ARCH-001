@@ -49,7 +49,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/legal/matters",s.protect("legal_assistance",http.HandlerFunc(s.listLegalMatters)))
  m.Handle("POST /v1/legal/matters",s.protect("legal_assistance",http.HandlerFunc(s.createLegalMatter)))
  m.Handle("GET /v1/legal/assigned",s.protect("legal_assistance",http.HandlerFunc(s.listAssignedLegalMatters)))
- m.Handle("POST /v1/legal/matters/{id}/assign",s.protect("legal_assistance",http.HandlerFunc(s.assignLegalMatter)))
+ m.Handle("POST /v1/legal/matters/{id}/assign",s.protectAction("legal_assistance","assign_legal_matter",http.HandlerFunc(s.assignLegalMatter)))
  m.Handle("PATCH /v1/legal/matters/{id}",s.protect("legal_assistance",http.HandlerFunc(s.updateLegalMatterStatus)))
  m.Handle("POST /v1/social/applications",s.protect("self_access",http.HandlerFunc(s.createSocialApplication)))
  m.Handle("PATCH /v1/social/applications/{id}",s.protect("self_access",http.HandlerFunc(s.updateSocialApplicationStatus)))
@@ -79,7 +79,8 @@ func(b *bufferedResponse)WriteHeader(s int){if b.status==200{b.status=s}}
 func(b *bufferedResponse)Write(p []byte)(int,error){b.body=append(b.body,p...);return len(p),nil}
 func flushBuffered(w http.ResponseWriter,b *bufferedResponse){for k,v:=range b.header{for _,x:=range v{w.Header().Add(k,x)}};w.WriteHeader(b.status);_,_=w.Write(b.body)}
 
-func(s *Server) protect(purpose string,next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+func(s *Server) protect(purpose string,next http.Handler) http.Handler { return s.protectAction(purpose,"request",next) }
+func(s *Server) protectAction(purpose,action string,next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
  h:=strings.TrimSpace(r.Header.Get("Authorization"))
  if !strings.HasPrefix(h,"Bearer ")||len(h)<=7 { writeError(w,401,"bearer_token_required"); return }
  token:=strings.TrimSpace(strings.TrimPrefix(h,"Bearer "))
@@ -94,7 +95,7 @@ func(s *Server) protect(purpose string,next http.Handler) http.Handler { return 
  err=s.db.QueryRow(r.Context(),`SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`,p.Subject).Scan(&userID,&tenantID)
  if err!=nil { if errors.Is(err,pgx.ErrNoRows){writeError(w,403,"identity_not_provisioned");return};writeError(w,503,"identity_mapping_unavailable");return }
  requestID:=strings.TrimSpace(r.Header.Get("X-Request-ID"));if requestID==""||len(requestID)>128{requestID=uuid.NewString()}
- verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:p.Subject,Purpose:purpose,RequestID:requestID,StepUpAuthenticated:false}
+ verified:=authz.VerifiedContext{SubjectID:userID,TenantID:tenantID,ExternalSubject:p.Subject,Purpose:purpose,Action:action,RequestID:requestID,StepUpAuthenticated:false}
  tx,err:=authz.BeginScopedTx(r.Context(),s.db,verified);if err!=nil{writeError(w,503,"scoped_transaction_unavailable");return}
  committed:=false;defer func(){if !committed{_ = tx.Rollback(context.Background())}}()
  rows,err:=tx.Query(r.Context(),`SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) ORDER BY r.code`,userID,tenantID)
