@@ -57,6 +57,7 @@ export default function App() {
   const [socialApplications, setSocialApplications] = useState<SocialApplication[]>([]);
   const [assignedSocialApplications, setAssignedSocialApplications] = useState<SocialApplication[]>([]);
   const [legalMatters, setLegalMatters] = useState<LegalMatter[]>([]);
+  const [assignedLegalMatters, setAssignedLegalMatters] = useState<LegalMatter[]>([]);
   const [opportunities, setOpportunities] = useState<EmploymentOpportunity[]>([]);
   const [partnerOrganizations, setPartnerOrganizations] = useState<PartnerOrganization[]>([]);
   const [partnerReferrals, setPartnerReferrals] = useState<PartnerReferral[]>([]);
@@ -86,6 +87,11 @@ export default function App() {
       const rows = await hartApi.cases(accessToken);
       setProfile(me);
       setCases(rows);
+      if (me.roles.includes("legal_advisor")) {
+        setAssignedLegalMatters(await hartApi.assignedLegalMatters(accessToken));
+      } else {
+        setAssignedLegalMatters([]);
+      }
       if (me.roles.includes("social_worker")) {
         setAssignedSocialApplications(await hartApi.assignedSocialApplications(accessToken));
       } else {
@@ -113,6 +119,7 @@ export default function App() {
         setPlans([]);
         setSocialApplications([]);
         setLegalMatters([]);
+        setAssignedLegalMatters([]);
         setOpportunities([]);
         setPartnerOrganizations([]);
         setPartnerReferrals([]);
@@ -247,6 +254,7 @@ export default function App() {
     setSocialApplications([]);
     setAssignedSocialApplications([]);
     setLegalMatters([]);
+    setAssignedLegalMatters([]);
     setOpportunities([]);
     setPartnerOrganizations([]);
     setPartnerReferrals([]);
@@ -298,6 +306,24 @@ export default function App() {
         <Text style={styles.caption}>Do not enter medical or psychological records in this general support request.</Text>
         <Button title="Submit support request" onPress={createCase} disabled={loading} />
       </View>
+
+      {profile?.roles.includes("legal_advisor") ? <View style={styles.card}>
+        <Text style={styles.section}>Assigned legal adviser queue</Text>
+        {assignedLegalMatters.length === 0 ? <Text style={styles.body}>No assigned legal matters.</Text> : assignedLegalMatters.map(matter =>
+          <View key={matter.id} style={styles.caseRow}>
+            <Text style={styles.caseTitle}>{matter.matter_code.replaceAll("_", " ")}</Text>
+            <Text style={styles.body}>{matter.status}</Text>
+            {matter.status === "submitted" ? <>
+              <Button title="Start review" onPress={() => runAction(() => hartApi.updateLegalMatterStatus(token, matter.id, "under_review"))} disabled={loading} />
+              <Button title="Request information" onPress={() => runAction(() => hartApi.updateLegalMatterStatus(token, matter.id, "awaiting_information"))} disabled={loading} />
+            </> : null}
+            {matter.status === "under_review" || matter.status === "awaiting_information" ? <>
+              <Button title="Resolve" onPress={() => runAction(() => hartApi.updateLegalMatterStatus(token, matter.id, "resolved"))} disabled={loading} />
+              <Button title="Close" onPress={() => runAction(() => hartApi.updateLegalMatterStatus(token, matter.id, "closed"))} disabled={loading} />
+            </> : null}
+          </View>
+        )}
+      </View> : null}
 
       {profile?.roles.includes("social_worker") ? <View style={styles.card}>
         <Text style={styles.section}>Assigned social support queue</Text>
