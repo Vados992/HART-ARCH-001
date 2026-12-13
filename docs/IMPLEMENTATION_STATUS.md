@@ -14,6 +14,7 @@ The following engineering slices have been committed to this branch. The latest 
 - **HART-SOCIAL:** authenticated self-service application list/create/withdraw workflow using an allowlisted service catalogue, tenant RLS and audit events. Staff review and assignment workflows are not complete.
 - **HART-WORK:** authenticated tenant-scoped read-only employment opportunity directory. Candidate profiles, employer onboarding, applications, consent and matching are not implemented.
 - **HART-LEGAL:** structured legal intake by allowlisted matter code, veteran list/withdrawal, and an assigned legal-adviser queue with controlled review transitions. RLS is purpose-bound to legal_assistance; tenant administrators do not receive blanket matter access.
+- **HART-PARTNERS:** verified tenant-scoped partner directory, consent-versioned internal referral creation, veteran referral history and withdrawal. Referrals are not transmitted to partner organizations; partner onboarding and external partner workflows remain disabled.
 - **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed unless at least five distinct veterans contribute to a group. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
 - **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
 - **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
@@ -33,6 +34,11 @@ The following engineering slices have been committed to this branch. The latest 
 - GET /v1/analytics/summary
 - GET /v1/ai/navigation
 - GET /v1/employment/opportunities
+- GET /v1/partners/referral-consent
+- GET /v1/partners/organizations
+- GET /v1/partners/referrals
+- POST /v1/partners/referrals
+- PATCH /v1/partners/referrals/{id}
 - GET /v1/legal/matters
 - POST /v1/legal/matters
 - GET /v1/legal/assigned
@@ -48,7 +54,7 @@ Every route above is registered through the verified middleware and uses the sco
 - **HART-SOCIAL:** veteran self-service application intake/list/withdrawal is implemented. Staff assignment, review, evidence/document handling, notifications, approval/rejection and closure workflows remain incomplete.
 - **HART-LEGAL:** structured intake, veteran list/withdrawal, and assigned-adviser review/status transitions are implemented. Trusted assignment provisioning, evidence/document handling, notifications, legal review templates, closure/appeal workflow and external legal-provider referrals remain incomplete.
 - **HART-WORK:** opportunity discovery is implemented as a read-only directory. Employer onboarding, candidate profiles, applications, consent, matching and outcome workflows remain outstanding.
-- **HART-PARTNERS:** verified directory read is available; partner onboarding, credential verification, agreements, referrals, status lifecycle and external partner portal are not complete.
+- **HART-PARTNERS:** verified directory and veteran-initiated internal referral lifecycle are implemented. Partner onboarding, credential verification, agreements, partner-side referral queue, external data transfer and partner portal remain outstanding.
 - **HART-CASE:** assignment lifecycle, coordinator queues, escalation, SLA timers, notifications, reassignment, closure and appeal workflows remain outstanding.
 - **HART-RECOVERY:** initial self-service lifecycle exists; coordinator collaboration, milestones, referrals, outcome evidence and cross-module orchestration remain outstanding.
 - **HART-ANALYTICS:** current pipeline is a first slice only. Additional module feeds, dashboards, data-quality monitoring, disclosure review, differential privacy, export controls and retention automation remain outstanding.
