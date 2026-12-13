@@ -1,17 +1,20 @@
 # HART functional module registry
-| Code | Module | Scope |
-|---|---|---|
-| HART-ID | Identity & access | OIDC subject mapping, identity proofing, MFA state |
-| HART-PROFILE | Veteran profile | Minimum personal profile and verified attributes |
-| HART-MED | Medical | Encrypted clinical records; clinician-only write access |
-| HART-RECOVERY | Recovery | Individual recovery plans, goals, stages, referrals |
-| HART-PSY | Psychological | Separate confidential records; psychologist-only write access |
-| HART-SOCIAL | Social | Benefits navigation and service applications |
-| HART-LEGAL | Legal | Legal matters, assignments and case notes |
-| HART-WORK | Employment | Skills, training and employment opportunities |
-| HART-CASE | Case management | Coordinator assignments, status, service requests |
-| HART-PARTNERS | Partner network | Verified organizations and referral agreements |
-| HART-AI | Assisted navigation | OCR and service navigation; no diagnosis or autonomous decisions |
-| HART-ANALYTICS | Analytics | Aggregated minimized metrics only |
 
-Roles: veteran, coordinator, clinician, psychologist, social_worker, legal_advisor, employer_partner, admin, auditor. Role membership alone is insufficient: tenant, assignment, subject ownership, purpose and resource classification must also be checked. RLS is a second enforcement layer, not a replacement for API authorization. Database connections must set app.user_id and app.tenant_id transaction-locally after token validation.
+| Code | Module | Scope | Current implementation state |
+|---|---|---|---|
+| HART-ID | Identity & access | OIDC subject mapping, identity proofing, MFA and access lifecycle | RFC 7662 middleware and trusted subject/tenant mapping implemented; production IdP provisioning, MFA and step-up remain incomplete |
+| HART-PROFILE | Veteran profile | Minimum personal profile and verified attributes | Self-service GET/PUT API with tenant RLS |
+| HART-MED | Medical | Encrypted clinical records; clinician-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
+| HART-RECOVERY | Recovery | Individual recovery plans, goals, stages and referrals | Initial self-service plan lifecycle and controlled non-clinical goals |
+| HART-PSY | Psychological | Separate confidential records; psychologist-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
+| HART-SOCIAL | Social | Benefits navigation and service applications | Schema/RLS foundation; application workflow not implemented |
+| HART-LEGAL | Legal | Legal matters, assignments and case notes | Schema/RLS foundation; legal workflow not implemented |
+| HART-WORK | Employment | Skills, training and employment opportunities | Opportunity schema only; candidate and employer workflows not implemented |
+| HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Basic tenant-scoped request list/create; full coordinator lifecycle incomplete |
+| HART-PARTNERS | Partner network | Verified organizations and referral agreements | Tenant-scoped verified directory read; onboarding and referral workflows incomplete |
+| HART-AI | Assisted navigation | OCR and service navigation; no diagnosis or autonomous decisions | Deterministic verified-directory retrieval only; no generative model service |
+| HART-ANALYTICS | Analytics | Aggregated minimized metrics only | Initial tenant-scoped cohort-suppressed support-case aggregates and summary API |
+
+Roles: veteran, coordinator, clinician, psychologist, social_worker, legal_advisor, employer_partner, admin, auditor and analytics_service. Role membership alone is insufficient: tenant, assignment, subject ownership, purpose and resource classification must also be checked. RLS is a second enforcement layer, not a replacement for API authorization. Database connections must set app.user_id, app.tenant_id, app.subject, app.purpose and related request attributes transaction-locally after token validation.
+
+Clinical and psychological data remain inaccessible through the current HTTP API. The service directory is read-only and tenant-scoped. The analytics service emits aggregate counts only and suppresses groups smaller than five; this is a minimum safeguard, not a formal differential-privacy guarantee.
