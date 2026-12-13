@@ -103,3 +103,17 @@ func TestAssignedCaseStaffAreLimitedToTheirServiceCategory(t *testing.T) {
   if got.Allow!=tc.allow{t.Fatalf("role=%s category=%s expected allow=%v, got %+v",tc.role,tc.category,tc.allow,got)}
  }
 }
+
+func TestSocialApplicationsRequireOwnerOrAssignedSocialWorkerPurpose(t *testing.T) {
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ own:=Resource{Type:"social_application",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"}
+ if got:=Evaluate(veteran,"read",own,RequestContext{Purpose:"self_access"});!got.Allow{t.Fatalf("veteran should read own application: %+v",got)}
+ if got:=Evaluate(veteran,"update",own,RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("veteran self-service must use self_access purpose: %+v",got)}
+ worker:=Subject{ID:"sw1",TenantID:"t1",Roles:[]string{"social_worker"}}
+ assigned:=Resource{Type:"social_application",TenantID:"t1",AssignedUserID:"sw1",Sensitivity:"standard"}
+ if got:=Evaluate(worker,"read",assigned,RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("assigned social worker should read queue item: %+v",got)}
+ if got:=Evaluate(worker,"update",assigned,RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("assigned social worker should review queue item: %+v",got)}
+ if got:=Evaluate(worker,"update",assigned,RequestContext{Purpose:"self_access"});got.Allow{t.Fatalf("worker must not review through self-access purpose: %+v",got)}
+ admin:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
+ if got:=Evaluate(admin,"read",Resource{Type:"social_application",TenantID:"t1",Sensitivity:"standard"},RequestContext{Purpose:"social_support"});got.Allow{t.Fatalf("admin must not receive blanket social application access: %+v",got)}
+}
