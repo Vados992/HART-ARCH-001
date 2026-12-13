@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS integration_configs (
 
 ALTER TABLE module_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE module_records FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS module_records_access ON module_records;
 CREATE POLICY module_records_access ON module_records USING (
  owner_subject=current_setting('app.subject',true)
  OR assigned_subject=current_setting('app.subject',true)
@@ -61,6 +62,7 @@ CREATE POLICY module_records_access ON module_records USING (
 
 ALTER TABLE medical_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE medical_records FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS medical_records_access ON medical_records;
 CREATE POLICY medical_records_access ON medical_records USING (
  veteran_subject=current_setting('app.subject',true)
  OR (clinician_subject=current_setting('app.subject',true)
@@ -76,6 +78,7 @@ CREATE POLICY medical_records_access ON medical_records USING (
 
 ALTER TABLE psychological_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE psychological_records FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS psychological_records_access ON psychological_records;
 CREATE POLICY psychological_records_access ON psychological_records USING (
  veteran_subject=current_setting('app.subject',true)
  OR (clinician_subject=current_setting('app.subject',true)
@@ -88,3 +91,34 @@ CREATE POLICY psychological_records_access ON psychological_records USING (
  AND position(',psychologist,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
  AND EXISTS(SELECT 1 FROM care_assignments a WHERE a.veteran_subject=psychological_records.veteran_subject AND a.staff_subject=current_setting('app.subject',true) AND a.domain='psychological' AND a.active=true)
 );
+
+-- Case records also receive database-enforced row isolation.
+ALTER TABLE support_cases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_cases FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS support_cases_access ON support_cases;
+CREATE POLICY support_cases_access ON support_cases USING (
+ created_by=current_setting('app.subject',true)
+ OR assigned_to=current_setting('app.subject',true)
+ OR position(',coordinator,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+ OR position(',case_manager,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+ OR position(',admin,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+ OR position(',auditor,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+) WITH CHECK (
+ created_by=current_setting('app.subject',true)
+ OR assigned_to=current_setting('app.subject',true)
+ OR position(',coordinator,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+ OR position(',case_manager,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+ OR position(',admin,' in ','||coalesce(current_setting('app.roles',true),'')||',')>0
+);
+
+ALTER TABLE care_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE care_assignments FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS care_assignments_visible ON care_assignments;
+CREATE POLICY care_assignments_visible ON care_assignments FOR SELECT USING (
+ veteran_subject=current_setting('app.subject',true)
+ OR staff_subject=current_setting('app.subject',true)
+);
+
+-- Runtime cannot grant roles, create care assignments or edit connector configuration.
+REVOKE INSERT,UPDATE,DELETE ON hart_user_roles,care_assignments,integration_configs FROM hart_runtime;
+GRANT SELECT ON hart_user_roles,care_assignments TO hart_runtime;
