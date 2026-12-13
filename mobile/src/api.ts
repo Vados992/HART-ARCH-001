@@ -113,10 +113,15 @@ export const hartApi = {
     request<SocialApplication>("/v1/social/applications", token, { method: "POST", body: JSON.stringify({ service_code: serviceCode }) }),
   withdrawSocialApplication: (token: string, id: string) =>
     request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) }),
+  assignedSocialApplications: async (token: string) =>
+    (await request<{ items: SocialApplication[] }>("/v1/social/assigned", token)).items,
+  reviewSocialApplication: (token: string, id: string, status: string) =>
+    request<SocialApplication>(`/v1/social/assigned/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
   updateSocialApplicationStatus: (token: string, id: string, status: string) =>
     request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   legalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/matters", token)).items,
+  assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
   createLegalMatter: (token: string, matterCode: string) =>
     request<LegalMatter>("/v1/legal/matters", token, { method: "POST", body: JSON.stringify({ matter_code: matterCode }) }),
   updateLegalMatterStatus: (token: string, id: string, status: string) =>
