@@ -79,9 +79,13 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
  if coordinatorVisible!=0{_ = coordinatorScopedTx.Rollback(ctx);t.Fatalf("coordinator saw %d legal matters outside assignment action",coordinatorVisible)}
  if err:=coordinatorScopedTx.Commit(ctx);err!=nil{t.Fatal(err)}
 
+ assignmentQueue:=call(http.MethodGet,"/v1/legal/assignment-queue","fixture-coord-d","")
+ if assignmentQueue.Code!=http.StatusOK||!strings.Contains(assignmentQueue.Body.String(),matter.ID){t.Fatalf("coordinator legal assignment queue failed: %d %s",assignmentQueue.Code,assignmentQueue.Body.String())}
  assignmentBody:=`{"user_id":"`+advisor.user+`"}`
  assignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord-d",assignmentBody)
  if assignment.Code!=http.StatusOK{t.Fatalf("coordinator legal assignment failed: %d %s",assignment.Code,assignment.Body.String())}
+ queueAfterAssignment:=call(http.MethodGet,"/v1/legal/assignment-queue","fixture-coord-d","")
+ if queueAfterAssignment.Code!=http.StatusOK||strings.Contains(queueAfterAssignment.Body.String(),matter.ID){t.Fatalf("assigned legal matter remained in unassigned queue: %d %s",queueAfterAssignment.Code,queueAfterAssignment.Body.String())}
  assigned:=call(http.MethodGet,"/v1/legal/assigned","fixture-law-b","")
  if assigned.Code!=http.StatusOK||!strings.Contains(assigned.Body.String(),matter.ID){t.Fatalf("assigned advisor cannot see matter: %d %s",assigned.Code,assigned.Body.String())}
  advanced:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"fixture-law-b",`{"status":"under_review"}`)
