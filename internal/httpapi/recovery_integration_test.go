@@ -156,6 +156,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  if referralList.Code!=http.StatusOK||!strings.Contains(referralList.Body.String(),referral.ID){t.Fatalf("veteran referral list failed: %d %s",referralList.Code,referralList.Body.String())}
  outsiderReferral:=call(http.MethodPost,"/v1/partners/referrals","recovery-token-b",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":true}`)
  if outsiderReferral.Code!=http.StatusNotFound{t.Fatalf("cross-tenant partner reference must be hidden: %d %s",outsiderReferral.Code,outsiderReferral.Body.String())}
+ if _,err:=migrator.Exec(ctx,`UPDATE partners.organizations SET verified_at=NULL WHERE id=$1::uuid`,partnerID);err!=nil{t.Fatal(err)}
  referralWithdrawn:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
  if referralWithdrawn.Code!=http.StatusOK||!strings.Contains(referralWithdrawn.Body.String(),"Verified Housing Partner"){t.Fatalf("partner referral withdrawal failed: %d %s",referralWithdrawn.Code,referralWithdrawn.Body.String())}
  referralWithdrawnAgain:=call(http.MethodPatch,"/v1/partners/referrals/"+referral.ID,"recovery-token-a",`{"status":"withdrawn"}`)
