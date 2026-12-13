@@ -20,7 +20,11 @@ FROM authz.roles r
 WHERE r.code = 'veteran';
 ```
 
-Allowed role codes are defined by the `authz.roles` catalogue in migration 002. Role assignment changes must be audited by the trusted provisioning process. Do not grant the `admin` role to service accounts or general support staff.
+Allowed role codes are defined by the authz.roles catalogue and subsequent role migrations. The partner_verifier role is restricted to staff authorized to validate partner credentials and agreements. Role assignment changes must be audited by the trusted provisioning process. Do not grant the `admin` role to service accounts or general support staff.
+
+## Partner registry verification
+
+The partner_verifier role is separate from admin. It may create unverified partner registry entries and update their verification state through tenant-scoped database transactions. Ordinary veterans, coordinators and administrators cannot mark a partner verified. There is no public partner-onboarding or verification endpoint in this release. Every verification action must be performed through the approved trusted process and recorded in an auditable change record.
 
 ## Request behavior
 
