@@ -32,6 +32,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  type identity struct{subject,user,tenant,profile string}
  a:=identity{"recovery-veteran-"+uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()}
  b:=identity{"recovery-outsider-"+uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()}
+ advisorSubject,advisorUser:="legal-advisor-"+uuid.NewString(),uuid.NewString()
  for _,v:=range []identity{a,b}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,v.tenant);err!=nil{t.Fatal(err)}
   profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"self_access",RequestID:uuid.NewString()})
@@ -40,11 +41,14 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if err:=profileTx.Commit(ctx);err!=nil{t.Fatal(err)}
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='veteran'`,v.user,v.tenant);err!=nil{t.Fatal(err)}
  }
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,advisorSubject,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='legal_advisor'`,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   token:=r.Form.Get("token")
   subject:=""
-  switch token{case "recovery-token-a":subject=a.subject;case "recovery-token-b":subject=b.subject}
+  switch token{case "recovery-token-a":subject=a.subject;case "recovery-token-b":subject=b.subject;case "legal-advisor-token":subject=advisorSubject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
@@ -90,4 +94,20 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
 
  opportunities:=call(http.MethodGet,"/v1/employment/opportunities","recovery-token-a","")
  if opportunities.Code!=http.StatusOK||!strings.Contains(opportunities.Body.String(),"Read-only opportunity discovery"){t.Fatalf("employment directory access failed: %d %s",opportunities.Code,opportunities.Body.String())}
+
+ legalCreated:=call(http.MethodPost,"/v1/legal/matters","recovery-token-a",`{"matter_code":"benefits_appeal"}`)
+ if legalCreated.Code!=http.StatusCreated{t.Fatalf("legal matter create failed: %d %s",legalCreated.Code,legalCreated.Body.String())}
+ var matter legalMatter
+ if err:=json.Unmarshal(legalCreated.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
+ if matter.MatterCode!="benefits_appeal"||matter.Status!="submitted"{t.Fatalf("unexpected legal matter: %+v",matter)}
+ ownerAssignmentTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:a.user,TenantID:a.tenant,ExternalSubject:a.subject,Purpose:"legal_assistance",RequestID:uuid.NewString()})
+ if err!=nil{t.Fatal(err)}
+ if _,err:=ownerAssignmentTx.Exec(ctx,`UPDATE legal.matters SET assigned_to=$2::uuid WHERE id=$1::uuid`,matter.ID,advisorUser);err!=nil{_ = ownerAssignmentTx.Rollback(ctx);t.Fatal(err)}
+ if err:=ownerAssignmentTx.Commit(ctx);err!=nil{t.Fatal(err)}
+ advisorQueue:=call(http.MethodGet,"/v1/legal/assigned","legal-advisor-token","")
+ if advisorQueue.Code!=http.StatusOK||!strings.Contains(advisorQueue.Body.String(),matter.ID){t.Fatalf("assigned legal advisor queue failed: %d %s",advisorQueue.Code,advisorQueue.Body.String())}
+ advisorReview:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"legal-advisor-token",`{"status":"awaiting_information"}`)
+ if advisorReview.Code!=http.StatusOK{t.Fatalf("assigned advisor status transition failed: %d %s",advisorReview.Code,advisorReview.Body.String())}
+ ownerWithdraw:=call(http.MethodPatch,"/v1/legal/matters/"+matter.ID,"recovery-token-a",`{"status":"withdrawn"}`)
+ if ownerWithdraw.Code!=http.StatusOK{t.Fatalf("veteran withdrawal failed: %d %s",ownerWithdraw.Code,ownerWithdraw.Body.String())}
 }
