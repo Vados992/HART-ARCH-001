@@ -40,7 +40,7 @@ func NewGateway(cfg ProviderConfig)(*Gateway,error){
  token,err:=url.ParseRequestURI(cfg.TokenURL);if err!=nil||token.Scheme!="https"||token.Host==""||token.User!=nil||token.Fragment!=""{return nil,errors.New("provider token URL must be HTTPS and contain no fragment")}
  base.Path=strings.TrimRight(base.Path,"/")+"/"
  client:=&http.Client{Timeout:10*time.Second}
- if cfg.HTTPClient!=nil{client=cfg.HTTPClient.Clone()}
+ if cfg.HTTPClient!=nil{clone:=*cfg.HTTPClient;client=&clone}
  // Provider redirects are never followed: a redirect could otherwise turn a trusted
  // connector request into an unreviewed destination or credential-forwarding path.
  client.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
