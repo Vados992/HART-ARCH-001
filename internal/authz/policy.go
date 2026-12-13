@@ -60,6 +60,11 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 
  // Legal matters are restricted to the veteran concerned and explicitly assigned
  // legal advisers. Tenant administrators do not receive blanket matter access.
+ if r.Type=="recovery_plan" {
+  if c.Purpose=="self_access" && self && (action=="read"||action=="create"||action=="update") { return allow("veteran_own_recovery_plan") }
+  if c.Purpose=="case_management" && assigned && has("coordinator") && (action=="read"||action=="update") { return allow("assigned_coordinator_recovery_plan") }
+  return deny("recovery_plan_requires_owner_or_assigned_coordinator_purpose")
+ }
  if r.Type=="social_application" {
   if c.Purpose=="self_access" && self && (action=="read"||action=="create"||action=="update") { return allow("veteran_own_social_application") }
   if c.Purpose=="social_support" && assigned && has("social_worker") && (action=="read"||action=="update") { return allow("assigned_social_worker_application") }
