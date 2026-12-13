@@ -8,7 +8,7 @@
 | HART-RECOVERY | Recovery | Individual recovery plans, goals, stages and referrals | Initial self-service plan lifecycle and controlled non-clinical goals |
 | HART-PSY | Psychological | Separate confidential records; psychologist-only write access | Schema and sensitive-data RLS foundation only; no API exposed |
 | HART-SOCIAL | Social | Benefits navigation and service applications | Self-service application list/create/withdraw with allowlisted services; staff review workflow incomplete |
-| HART-LEGAL | Legal | Legal matters, assignments and case notes | Schema/RLS foundation; legal workflow not implemented |
+| HART-LEGAL | Legal | Legal matters, assignments and case notes | Controlled-code intake, coordinator assignment and assigned-advisor status workflow; evidence and encrypted notes incomplete |
 | HART-WORK | Employment | Skills, training and employment opportunities | Tenant-scoped read-only opportunity directory; applications and matching incomplete |
 | HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Tenant-scoped request list/create, coordinator assignment/reassignment and assigned-staff status transitions; SLA/escalation incomplete |
 | HART-PARTNERS | Partner network | Verified organizations and consent-based referrals | Verified directory plus veteran-owned internal referral create/list/withdraw; external partner delivery remains disabled |
