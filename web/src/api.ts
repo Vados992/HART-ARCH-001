@@ -64,6 +64,7 @@ export const hartApi = {
   createLegalMatter: (token: string, matter_code: string) => apiRequest<LegalMatter>("/v1/legal/matters", token, json("POST", { matter_code })),
   updateLegalMatter: (token: string, id: string, status: string) => apiRequest<LegalMatter>(`/v1/legal/matters/${id}`, token, json("PATCH", { status })),
   assignedLegalMatters: (token: string) => items<LegalMatter>("/v1/legal/assigned", token),
+  legalAssignmentQueue: (token: string) => items<LegalMatter>("/v1/legal/assignment-queue", token),
   assignLegalMatter: (token: string, id: string, user_id: string) => apiRequest<{ matter_id: string; user_id: string }>(`/v1/legal/matters/${id}/assign`, token, json("POST", { user_id })),
 
   employmentOpportunities: (token: string) => items<EmploymentOpportunity>("/v1/employment/opportunities", token),
