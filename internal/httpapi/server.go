@@ -63,6 +63,10 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/analytics/summary",s.protect("administration",http.HandlerFunc(s.analyticsSummary)))
  m.Handle("GET /v1/ai/navigation",s.protect("social_support",http.HandlerFunc(s.navigation)))
  m.Handle("GET /v1/employment/opportunities",s.protect("employment_support",http.HandlerFunc(s.listEmploymentOpportunities)))
+ m.HandleFunc("GET /v1/employment/consent",s.employmentConsent)
+ m.Handle("GET /v1/employment/applications",s.protect("employment_support",http.HandlerFunc(s.listEmploymentApplications)))
+ m.Handle("POST /v1/employment/applications",s.protect("employment_support",http.HandlerFunc(s.createEmploymentApplication)))
+ m.Handle("PATCH /v1/employment/applications/{id}",s.protect("employment_support",http.HandlerFunc(s.withdrawEmploymentApplication)))
  return s.cors(m)
 }
 
