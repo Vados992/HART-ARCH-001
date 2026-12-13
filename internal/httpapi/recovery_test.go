@@ -14,3 +14,12 @@ func TestRecoveryStatusTransitions(t *testing.T){
  invalid:=[][2]string{{"draft","completed"},{"active","draft"},{"completed","active"},{"cancelled","active"},{"paused","completed"}}
  for _,pair:=range invalid{if validRecoveryTransition(pair[0],pair[1]){t.Fatalf("unexpected transition %s -> %s",pair[0],pair[1])}}
 }
+
+func TestCoordinatorRecoveryTransitions(t *testing.T){
+ for _,p:=range [][2]string{{"draft","active"},{"active","paused"},{"active","completed"},{"paused","active"},{"paused","completed"}}{
+  if !validCoordinatorRecoveryTransition(p[0],p[1]){t.Fatalf("expected coordinator transition %s -> %s",p[0],p[1])}
+ }
+ for _,p:=range [][2]string{{"draft","cancelled"},{"draft","completed"},{"active","draft"},{"completed","active"},{"cancelled","active"}}{
+  if validCoordinatorRecoveryTransition(p[0],p[1]){t.Fatalf("unexpected coordinator transition %s -> %s",p[0],p[1])}
+ }
+}
