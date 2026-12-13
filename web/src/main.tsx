@@ -1,9 +1,215 @@
-import React from "react";import{createRoot}from"react-dom/client";import"./style.css";
-type Role="veteran"|"coordinator"|"admin";
-const modules=[["HART-ID","Ідентичність і доступ"],["HART-PROFILE","Профіль ветерана"],["HART-MED","Медичний контур"],["HART-RECOVERY","План відновлення"],["HART-PSY","Психологічна підтримка"],["HART-SOCIAL","Соціальні послуги"],["HART-LEGAL","Правова допомога"],["HART-WORK","Працевлаштування"],["HART-CASE","Супровід справ"],["HART-PARTNERS","Мережа партнерів"],["HART-AI","Цифровий помічник"],["HART-ANALYTICS","Аналітика"]];
-const panels:Record<Role,{title:string;description:string;actions:string[]}>={
-veteran:{title:"Кабінет ветерана",description:"Звернення, план підтримки та доступні послуги в одному місці.",actions:["Створити звернення","Переглянути план відновлення","Знайти послугу або партнера","Переглянути історію доступу до даних"]},
-coordinator:{title:"Робоче місце координатора",description:"Супровід призначених справ. Медичні та психологічні записи не відкриваються автоматично.",actions:["Черга призначених справ","Оновити статус звернення","Зафіксувати направлення","Перевірити прострочені завдання"]},
-admin:{title:"Адміністративна панель",description:"Організації, ролі, інтеграції та аудит.",actions:["Керування обліковими записами","Стан конекторів","Журнал аудиту","Готовність системи"]}};
-function App(){const[role,setRole]=React.useState<Role>("veteran");const p=panels[role];return <main><header><b>HART<span>UA</span></b><label>Демонстраційна роль<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="veteran">Ветеран</option><option value="coordinator">Координатор</option><option value="admin">Адміністратор</option></select></label></header><section className="hero"><small>ЄДИНА ТОЧКА ДОСТУПУ ДО ПІДТРИМКИ</small><h1>{p.title}</h1><p>{p.description}</p></section><section className="actions">{p.actions.map(a=><button key={a} onClick={()=>window.alert("Демонстраційний інтерфейс. Для цієї дії потрібні API та автентифікація.")}>{a}　→</button>)}</section><h2>12 функціональних модулів</h2><section className="modules">{modules.map(([c,n])=><article key={c}><small>{c}</small><b>{n}</b></article>)}</section><footer>HART-ARCH-001 · UI-прототип. Не вводьте реальні персональні або медичні дані.</footer></main>}
+import React, { FormEvent, useEffect, useState } from "react";
+import { loadAuthenticatedUser, signIn, signOut } from "./auth";
+import {
+  hartApi, Me, Profile, SupportCase, RecoveryPlan, SocialApplication,
+  LegalMatter, EmploymentOpportunity, EmploymentApplication,
+  PartnerOrganization, PartnerReferral, Consent
+} from "./api";
+import "./style.css";
+
+type Workspace = {
+  profile?: Profile;
+  cases: SupportCase[];
+  recovery: RecoveryPlan[];
+  assignedRecovery: RecoveryPlan[];
+  social: SocialApplication[];
+  assignedSocial: SocialApplication[];
+  legal: LegalMatter[];
+  assignedLegal: LegalMatter[];
+  legalQueue: LegalMatter[];
+  opportunities: EmploymentOpportunity[];
+  employment: EmploymentApplication[];
+  employmentConsent?: Consent;
+  partners: PartnerOrganization[];
+  referrals: PartnerReferral[];
+  partnerConsent?: Consent;
+  analytics?: Record<string, unknown>;
+  connectors?: Record<string, unknown>;
+};
+const emptyWorkspace: Workspace = {
+  cases: [], recovery: [], assignedRecovery: [], social: [], assignedSocial: [],
+  legal: [], assignedLegal: [], legalQueue: [], opportunities: [], employment: [],
+  partners: [], referrals: []
+};
+
+async function loadWorkspace(token: string, roles: string[]): Promise<Workspace> {
+  const data: Workspace = { ...emptyWorkspace };
+  const has = (role: string) => roles.includes(role);
+  const jobs: Promise<void>[] = [];
+  if (has("veteran")) {
+    jobs.push((async () => {
+      const [profile,cases,recovery,social,legal,opportunities,employment,employmentConsent,partners,referrals,partnerConsent] = await Promise.all([
+        hartApi.profile(token), hartApi.cases(token), hartApi.recoveryPlans(token),
+        hartApi.socialApplications(token), hartApi.legalMatters(token),
+        hartApi.employmentOpportunities(token), hartApi.employmentApplications(token),
+        hartApi.employmentConsent(token), hartApi.partnerOrganizations(token),
+        hartApi.partnerReferrals(token), hartApi.partnerReferralConsent(token)
+      ]);
+      Object.assign(data,{profile,cases,recovery,social,legal,opportunities,employment,employmentConsent,partners,referrals,partnerConsent});
+    })());
+  }
+  if (has("coordinator")) {
+    jobs.push((async () => {
+      const [cases,assignedRecovery,legalQueue] = await Promise.all([
+        hartApi.cases(token), hartApi.assignedRecoveryPlans(token), hartApi.legalAssignmentQueue(token)
+      ]);
+      Object.assign(data,{cases,assignedRecovery,legalQueue});
+    })());
+  }
+  if (has("social_worker")) jobs.push((async () => { data.assignedSocial = await hartApi.assignedSocialApplications(token); })());
+  if (has("legal_advisor")) jobs.push((async () => { data.assignedLegal = await hartApi.assignedLegalMatters(token); })());
+  if (has("admin") || has("auditor") || has("coordinator")) {
+    jobs.push((async () => { data.analytics = await hartApi.analyticsSummary(token); })());
+  }
+  if (has("admin")) jobs.push((async () => { data.connectors = await hartApi.connectorsStatus(token); })());
+  await Promise.all(jobs);
+  return data;
+}
+
+function App() {
+  const [accessToken,setAccessToken] = useState("");
+  const [me,setMe] = useState<Me|null>(null);
+  const [workspace,setWorkspace] = useState<Workspace>(emptyWorkspace);
+  const [loading,setLoading] = useState(true);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [notice,setNotice] = useState("");
+
+  const refresh = async (token=accessToken, roles=me?.roles ?? []) => {
+    if (!token || !roles.length) return;
+    setWorkspace(await loadWorkspace(token,roles));
+  };
+
+  useEffect(() => {
+    let active=true;
+    (async () => {
+      try {
+        const user=await loadAuthenticatedUser();
+        if (!active) return;
+        if (user?.access_token) {
+          setAccessToken(user.access_token);
+          const principal=await hartApi.me(user.access_token);
+          if (!active) return;
+          setMe(principal);
+          setWorkspace(await loadWorkspace(user.access_token,principal.roles));
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Authentication failed");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active=false; };
+  },[]);
+
+  const run = async (action:()=>Promise<unknown>,success="Зміни збережено") => {
+    setBusy(true);setError("");setNotice("");
+    try { await action(); await refresh(); setNotice(success); }
+    catch(e){setError(e instanceof Error?e.message:"Request failed");}
+    finally{setBusy(false);}
+  };
+  const veteran=me?.roles.includes("veteran")??false;
+  const coordinator=me?.roles.includes("coordinator")??false;
+  const socialWorker=me?.roles.includes("social_worker")??false;
+  const legalAdvisor=me?.roles.includes("legal_advisor")??false;
+  const admin=me?.roles.includes("admin")??false;
+  const auditor=me?.roles.includes("auditor")??false;
+
+  if (loading) return <main className="shell"><div className="loading">Завантаження HART…</div></main>;
+  if (!accessToken || !me) return <main className="shell login">
+    <header className="topbar"><b className="brand">HART<span>UA</span></b><small>Національна платформа підтримки ветеранів</small></header>
+    <section className="hero"><small>ЄДИНА ТОЧКА ДОСТУПУ ДО ПІДТРИМКИ</small><h1>Підтримка ветерана має бути скоординованою.</h1><p>Захищений доступ до звернень, відновлення, соціальних і правових послуг. Доступні функції визначаються серверними ролями та призначеннями.</p><button className="primary" onClick={()=>signIn().catch(e=>setError(String(e)))}>Увійти через захищену систему</button></section>
+    {error&&<p className="error">{error}</p>}
+    <footer>HART-ARCH-001 · Не вводьте реальні медичні або психологічні дані до завершення всіх правових та безпекових перевірок.</footer>
+  </main>;
+
+  return <main className="shell">
+    <header className="topbar">
+      <div><b className="brand">HART<span>UA</span></b><small>Платформа підтримки, відновлення та реінтеграції</small></div>
+      <div className="account"><span>{me.roles.join(" · ")}</span><button className="secondary" onClick={()=>signOut().catch(e=>setError(String(e)))}>Вийти</button></div>
+    </header>
+    <section className="hero compact"><small>ЗАХИЩЕНИЙ РОБОЧИЙ ПРОСТІР</small><h1>{veteran?"Кабінет ветерана":coordinator?"Робоче місце координатора":socialWorker?"Робоче місце соціального працівника":legalAdvisor?"Робоче місце правового радника":admin?"Адміністративна панель":"Робочий простір HART"}</h1><p>Доступ до даних обмежується підтвердженою роллю, організацією, призначенням та метою обробки.</p></section>
+    {error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}
+    {veteran&&<section className="panel">
+      <h2>Профіль ветерана</h2>
+      <p><b>{workspace.profile?.display_name||"Профіль"}</b> · Мова: {workspace.profile?.preferred_language||"не вказана"}</p>
+      <form className="inline-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.updateProfile(accessToken,{display_name:String(f.get("display_name")),preferred_language:String(f.get("language"))}),"Профіль оновлено");}}>
+        <input name="display_name" defaultValue={workspace.profile?.display_name||""} aria-label="Ім'я для відображення" placeholder="Ім'я для відображення" maxLength={120}/>
+        <select name="language" defaultValue={workspace.profile?.preferred_language||"uk"}><option value="uk">Українська</option><option value="en">English</option></select>
+        <button disabled={busy}>Зберегти</button>
+      </form>
+    </section>}
+
+    {(veteran||coordinator)&&<section className="panel">
+      <h2>{coordinator?"Черга справ і супровід":"Мої звернення"}</h2>
+      {veteran&&<form className="form-grid" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.createCase(accessToken,{title:String(f.get("title")),description:String(f.get("description")),category:String(f.get("category"))}),"Звернення створено");e.currentTarget.reset();}}>
+        <input name="title" required minLength={3} maxLength={180} placeholder="Тема звернення"/>
+        <select name="category"><option value="social">Соціальна підтримка</option><option value="legal">Правова допомога</option><option value="employment">Працевлаштування</option><option value="navigation">Навігація послугами</option></select>
+        <textarea name="description" placeholder="Короткий опис потреби" maxLength={5000}/>
+        <button disabled={busy}>Створити звернення</button>
+      </form>}
+      <div className="records">{workspace.cases.map(item=><article className="record" key={item.id}>
+        <div><b>{item.title}</b><p>{item.category} · {item.status}</p><small>ID: {item.id}</small></div>
+        {(coordinator||item.created_by===me.subject||item.assigned_to===me.subject)&&<div className="record-actions">
+          <select aria-label="Статус справи" defaultValue={item.status} onChange={e=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,e.target.value))}>
+            <option value={item.status}>{item.status}</option><option value="in_progress">in_progress</option><option value="waiting">waiting</option><option value="resolved">resolved</option><option value="closed">closed</option>
+          </select>
+        </div>}
+        {coordinator&&<form className="assign-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.assignCase(accessToken,item.id,String(f.get("user_id")),String(f.get("relationship"))),"Відповідального призначено");}}>
+          <input name="user_id" required placeholder="UUID відповідального працівника"/>
+          <select name="relationship"><option value="case_management">Координатор</option><option value="social_support">Соціальний працівник</option><option value="legal_assistance">Правовий радник</option><option value="employment_support">Партнер з працевлаштування</option></select>
+          <button disabled={busy}>Призначити</button>
+        </form>}
+      </article>)}</div>
+    </section>}
+
+    {veteran&&<section className="panel">
+      <h2>План відновлення</h2>
+      <form className="inline-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);const goals=String(f.get("goals")).split(",").map(x=>x.trim()).filter(Boolean);void run(()=>hartApi.createRecoveryPlan(accessToken,goals),"План створено");}}>
+        <input name="goals" required placeholder="Цілі через кому: mobility, housing, education"/>
+        <button disabled={busy}>Створити план</button>
+      </form>
+      <div className="records">{workspace.recovery.map(plan=><article className="record" key={plan.id}><div><b>{plan.status}</b><p>{plan.goals.join(" · ")}</p><small>{plan.id}</small></div><select defaultValue={plan.status} onChange={e=>void run(()=>hartApi.updateRecoveryPlan(accessToken,plan.id,e.target.value))}><option value={plan.status}>{plan.status}</option><option value="active">active</option><option value="paused">paused</option><option value="completed">completed</option><option value="cancelled">cancelled</option></select></article>)}</div>
+    </section>}
+    {coordinator&&<section className="panel"><h2>Призначені плани відновлення</h2><div className="records">{workspace.assignedRecovery.map(plan=><article className="record" key={plan.id}><div><b>{plan.status}</b><p>{plan.goals.join(" · ")}</p><small>{plan.id}</small></div><select defaultValue={plan.status} onChange={e=>void run(()=>hartApi.reviewRecoveryPlan(accessToken,plan.id,e.target.value))}><option value={plan.status}>{plan.status}</option><option value="active">active</option><option value="paused">paused</option><option value="completed">completed</option></select></article>)}</div></section>}
+
+    {veteran&&<section className="panel">
+      <h2>Соціальна підтримка</h2>
+      <form className="inline-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.createSocialApplication(accessToken,String(f.get("service_code"))),"Заявку створено");}}>
+        <select name="service_code"><option value="benefits_navigation">Навігація пільгами</option><option value="housing_support">Житлова підтримка</option><option value="social_services">Соціальні послуги</option></select><button disabled={busy}>Подати заявку</button>
+      </form>
+      <div className="records">{workspace.social.map(item=><article className="record" key={item.id}><div><b>{item.service_code}</b><p>{item.status}</p></div>{item.status!=="withdrawn"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawSocialApplication(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
+    </section>}
+    {socialWorker&&<section className="panel"><h2>Призначені соціальні заявки</h2><div className="records">{workspace.assignedSocial.map(item=><article className="record" key={item.id}><div><b>{item.service_code}</b><p>{item.status}</p><small>{item.id}</small></div><select defaultValue={item.status} onChange={e=>void run(()=>hartApi.reviewSocialApplication(accessToken,item.id,e.target.value))}><option value={item.status}>{item.status}</option><option value="under_review">under_review</option><option value="awaiting_information">awaiting_information</option><option value="approved">approved</option><option value="rejected">rejected</option></select></article>)}</div></section>}
+
+    {veteran&&<section className="panel">
+      <h2>Правова допомога</h2>
+      <form className="inline-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.createLegalMatter(accessToken,String(f.get("matter_code"))),"Звернення передано до внутрішньої черги");}}>
+        <select name="matter_code"><option value="benefits_appeal">Оскарження пільг</option><option value="housing_dispute">Житлове питання</option><option value="employment_rights">Трудові права</option><option value="compensation_claim">Компенсація</option><option value="document_assistance">Документи</option><option value="family_law_referral">Сімейне право</option><option value="other">Інше</option></select><button disabled={busy}>Створити звернення</button>
+      </form>
+      <div className="records">{workspace.legal.map(item=><article className="record" key={item.id}><div><b>{item.matter_code}</b><p>{item.status}</p></div>{["submitted","awaiting_information"].includes(item.status)&&<button className="secondary" onClick={()=>void run(()=>hartApi.updateLegalMatter(accessToken,item.id,"withdrawn"))}>Відкликати</button>}</article>)}</div>
+    </section>}
+    {coordinator&&<section className="panel"><h2>Нерозподілені правові звернення</h2><div className="records">{workspace.legalQueue.map(item=><article className="record" key={item.id}><div><b>{item.matter_code}</b><p>{item.status}</p><small>{item.id}</small></div><form className="assign-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.assignLegalMatter(accessToken,item.id,String(f.get("user_id"))),"Правового радника призначено");}}><input name="user_id" required placeholder="UUID правового радника"/><button disabled={busy}>Призначити</button></form></article>)}</div></section>}
+    {legalAdvisor&&<section className="panel"><h2>Призначені правові справи</h2><div className="records">{workspace.assignedLegal.map(item=><article className="record" key={item.id}><div><b>{item.matter_code}</b><p>{item.status}</p></div><select defaultValue={item.status} onChange={e=>void run(()=>hartApi.updateLegalMatter(accessToken,item.id,e.target.value))}><option value={item.status}>{item.status}</option><option value="under_review">under_review</option><option value="awaiting_information">awaiting_information</option><option value="resolved">resolved</option><option value="rejected">rejected</option></select></article>)}</div></section>}
+
+    {veteran&&<section className="panel">
+      <h2>Працевлаштування</h2>
+      <div className="records">{workspace.opportunities.map(item=><article className="record" key={item.id}><div><b>{item.title}</b><p>{item.description}</p></div><button disabled={busy} onClick={()=>{const consent=workspace.employmentConsent;if(!consent)return;void run(()=>hartApi.createEmploymentApplication(accessToken,item.id,consent.version),"Інтерес до вакансії зафіксовано всередині HART; роботодавцю його не надіслано.");}}>Зафіксувати інтерес</button></article>)}</div>
+      <small>Заявки зберігаються всередині HART і не передаються роботодавцям. Текст згоди потребує юридичного погодження.</small>
+      <div className="records">{workspace.employment.map(item=><article className="record" key={item.id}><div><b>{item.opportunity_title}</b><p>{item.status}</p></div>{item.status==="submitted"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawEmploymentApplication(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
+    </section>}
+
+    {veteran&&<section className="panel">
+      <h2>Перевірені партнери</h2>
+      <div className="records">{workspace.partners.map(org=><article className="record" key={org.id}><div><b>{org.name}</b><p>{org.service_types.join(" · ")}</p></div>{org.service_types.map(type=><button key={type} className="secondary" disabled={busy} onClick={()=>{const consent=workspace.partnerConsent;if(!consent)return;void run(()=>hartApi.createPartnerReferral(accessToken,org.id,type,consent.version),"Запит зафіксовано всередині HART; партнеру його не надіслано.");}}>Запит: {type}</button>)}</article>)}</div>
+      <small>Направлення не передаються зовнішнім організаціям у цій версії. Текст згоди потребує юридичного погодження.</small>
+      <div className="records">{workspace.referrals.map(item=><article className="record" key={item.id}><div><b>{item.organization_name}</b><p>{item.service_type} · {item.status}</p></div>{item.status==="submitted"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawPartnerReferral(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
+    </section>}
+
+    {(admin||auditor||coordinator)&&<section className="panel"><h2>Агрегована аналітика</h2><pre>{JSON.stringify(workspace.analytics??{},null,2)}</pre><small>Показуються лише агрегати з порогом мінімальної когорти. Це не формальна гарантія диференційної приватності.</small></section>}
+    {admin&&<section className="panel"><h2>Стан конекторів</h2><pre>{JSON.stringify(workspace.connectors??{},null,2)}</pre><small>Наявність gateway не означає підключення державних API або наявність дозволів.</small></section>}
+    <footer>HART-ARCH-001 · Доступ визначається серверними ролями та RLS. Медичний і психологічний контури не відкриті у вебінтерфейсі.</footer>
+  </main>;
+}
+
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App/></React.StrictMode>);
