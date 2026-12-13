@@ -99,10 +99,10 @@ func(s *Server)createPartnerReferral(w http.ResponseWriter,r *http.Request){
  if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"verified_partner_or_service_not_found");return}
  if err!=nil{writeError(w,500,"partner_directory_unavailable");return}
  var v partnerReferral
- err=tx.QueryRow(r.Context(),`INSERT INTO partners.referrals(veteran_id,tenant_id,organization_id,organization_name_snapshot,service_type,status,consent_version,consented_at)
- VALUES($1::uuid,$2::uuid,$3::uuid,$6,$4,'submitted',$5,now())
+ err=tx.QueryRow(r.Context(),`INSERT INTO partners.referrals(veteran_id,tenant_id,organization_id,service_type,status,consent_version,consented_at)
+ VALUES($1::uuid,$2::uuid,$3::uuid,$4,'submitted',$5,now())
  RETURNING id::text,organization_id::text,organization_name_snapshot,service_type,status,consent_version,consented_at,created_at,updated_at`,
- veteranID,p.TenantID,in.OrganizationID,serviceType,partnerReferralConsentVersion,organizationName).
+ veteranID,p.TenantID,in.OrganizationID,serviceType,partnerReferralConsentVersion).
  Scan(&v.ID,&v.OrganizationID,&v.OrganizationName,&v.ServiceType,&v.Status,&v.ConsentVersion,&v.ConsentedAt,&v.CreatedAt,&v.UpdatedAt)
  if err!=nil{writeError(w,403,"partner_referral_create_denied");return}
  if err=s.audit(r.Context(),tx,p,"create","partner_referral",v.ID,p.RequestID);err!=nil{writeError(w,500,"audit_write_failed");return}
