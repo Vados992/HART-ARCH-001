@@ -15,11 +15,13 @@ import (
 func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T){
  migrationDSN:=os.Getenv("HART_TEST_DATABASE_URL")
  runtimeDSN:=os.Getenv("HART_RUNTIME_DATABASE_URL")
- if migrationDSN==""||runtimeDSN==""{t.Skip("PostgreSQL test roles are not configured")}
+ analyticsDSN:=os.Getenv("HART_ANALYTICS_DATABASE_URL")
+ if migrationDSN==""||runtimeDSN==""||analyticsDSN==""{t.Skip("PostgreSQL test roles are not configured")}
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  migrator,err:=pgxpool.New(ctx,migrationDSN);if err!=nil{t.Fatal(err)};defer migrator.Close()
  if err:=store.Migrate(ctx,migrator);err!=nil{t.Fatal(err)}
  runtime,err:=pgxpool.New(ctx,runtimeDSN);if err!=nil{t.Fatal(err)};defer runtime.Close()
+ analyticsPool,err:=pgxpool.New(ctx,analyticsDSN);if err!=nil{t.Fatal(err)};defer analyticsPool.Close()
 
  tenant,service:=uuid.NewString(),uuid.NewString()
  serviceSubject:="analytics-service-"+uuid.NewString()
@@ -43,7 +45,7 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
  }
 
  verified:=authz.VerifiedContext{SubjectID:service,TenantID:tenant,ExternalSubject:serviceSubject,Purpose:"administration",RequestID:uuid.NewString()}
- n,err:=AggregateSupportCases(ctx,runtime,verified);if err!=nil{t.Fatal(err)}
+ n,err:=AggregateSupportCases(ctx,analyticsPool,verified);if err!=nil{t.Fatal(err)}
  if n!=1{t.Fatalf("expected one distinct-person cohort-qualified metric, got %d",n)}
  readTx,err:=authz.BeginScopedTx(ctx,runtime,verified);if err!=nil{t.Fatal(err)}
  var count,cohort int
@@ -55,5 +57,5 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
  if err:=readTx.Commit(ctx);err!=nil{t.Fatal(err)}
 
  denied:=authz.VerifiedContext{SubjectID:uuid.NewString(),TenantID:tenant,ExternalSubject:"ordinary-user-"+uuid.NewString(),Purpose:"administration",RequestID:uuid.NewString()}
- if _,err:=AggregateSupportCases(ctx,runtime,denied);err==nil{t.Fatal("unprovisioned identity must not invoke aggregation")}
+ if _,err:=AggregateSupportCases(ctx,analyticsPool,denied);err==nil{t.Fatal("unprovisioned identity must not invoke aggregation")}
 }
