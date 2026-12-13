@@ -56,3 +56,17 @@ func TestIntrospectorFailsClosedWhenUnavailableOrNonOK(t *testing.T) {
  if _,err:=i.Verify(context.Background(),"opaque");err!=ErrUnauthorized{t.Fatalf("expected ErrUnauthorized for rejected token, got %v",err)}
  if strings.TrimSpace(ErrUnauthorized.Error())==""{t.Fatal("authorization error must be descriptive")}
 }
+
+func TestIntrospectorDoesNotFollowRedirects(t *testing.T) {
+ var attackerCalls int
+ attacker:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){attackerCalls++}))
+ defer attacker.Close()
+ provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,wreq *http.Request){
+  w.Header().Set("Location",attacker.URL+"/collect")
+  w.WriteHeader(http.StatusFound)
+ }))
+ defer provider.Close()
+ i:=NewIntrospector(config.Config{IntrospectionURL:provider.URL,OAuthClientID:"client",OAuthClientSecret:"secret"},provider.Client())
+ if _,err:=i.Verify(context.Background(),"opaque-token");err!=ErrUnauthorized{t.Fatalf("redirect response should be rejected, got %v",err)}
+ if attackerCalls!=0{t.Fatal("introspection client followed redirect")}
+}
