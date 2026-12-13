@@ -22,7 +22,11 @@ func main() {
  cfg,err:=config.Load(); if err!=nil { logger.Error("configuration error","error",err); os.Exit(1) }
  ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM); defer cancel()
  db,err:=store.Open(ctx,cfg.DatabaseURL); if err!=nil {logger.Error("database startup failed","error",err);os.Exit(1)}; defer db.Close()
- if err:=store.Migrate(ctx,db);err!=nil{logger.Error("migration failed","error",err);os.Exit(1)}
+ migrationDSN:=cfg.MigrationDatabaseURL
+ if migrationDSN=="" { migrationDSN=cfg.DatabaseURL }
+ migrationDB,err:=store.Open(ctx,migrationDSN); if err!=nil {logger.Error("migration database connection failed","error",err);os.Exit(1)}
+ if err:=store.Migrate(ctx,migrationDB);err!=nil{logger.Error("migration failed","error",err);migrationDB.Close();os.Exit(1)}
+ migrationDB.Close()
  verifier:=auth.NewIntrospector(cfg,&http.Client{Timeout:5*time.Second})
  handler:=httpapi.New(db,verifier,connectors.FromEnv(),logger,cfg.CORSOrigin)
  srv:=&http.Server{Addr:":"+cfg.Port,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second}
