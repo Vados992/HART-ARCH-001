@@ -26,6 +26,8 @@ Protected endpoints require an access token validated by the configured RFC 7662
 - PUT /v1/profile
 - GET /v1/cases
 - POST /v1/cases
+- POST /v1/cases/{id}/assign
+- PATCH /v1/cases/{id}/status
 - GET /v1/recovery/plans
 - POST /v1/recovery/plans
 - PATCH /v1/recovery/plans/{id}
