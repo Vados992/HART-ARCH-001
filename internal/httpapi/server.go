@@ -36,6 +36,9 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.HandleFunc("GET /healthz",s.health); m.HandleFunc("GET /readyz",s.ready)
  m.Handle("GET /v1/me",s.protect("self_access",http.HandlerFunc(s.me)))
  m.Handle("GET /v1/profile",s.protect("self_access",http.HandlerFunc(s.getProfile)))
+ m.Handle("GET /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.listRecoveryPlans)))
+ m.Handle("POST /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.createRecoveryPlan)))
+ m.Handle("PATCH /v1/recovery/plans/{id}",s.protect("self_access",http.HandlerFunc(s.updateRecoveryPlanStatus)))
  m.Handle("PUT /v1/profile",s.protect("self_access",http.HandlerFunc(s.updateProfile)))
  m.Handle("GET /v1/cases",s.protect("case_management",http.HandlerFunc(s.listCases)))
  m.Handle("POST /v1/cases",s.protect("case_management",http.HandlerFunc(s.createCase)))
@@ -47,7 +50,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
 
 func(s *Server) cors(next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
  o:=r.Header.Get("Origin")
- if o!=""&&o==s.corsOrigin { w.Header().Set("Access-Control-Allow-Origin",o); w.Header().Set("Vary","Origin"); w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID"); w.Header().Set("Access-Control-Allow-Methods","GET, POST, PUT, OPTIONS") }
+ if o!=""&&o==s.corsOrigin { w.Header().Set("Access-Control-Allow-Origin",o); w.Header().Set("Vary","Origin"); w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, X-Request-ID"); w.Header().Set("Access-Control-Allow-Methods","GET, POST, PUT, PATCH, OPTIONS") }
  if r.Method=="OPTIONS" { w.WriteHeader(204); return }; next.ServeHTTP(w,r)
 }) }
 
