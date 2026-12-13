@@ -122,7 +122,7 @@ export const hartApi = {
   reviewSocialApplication: (token: string, id: string, status: string) =>
     request<SocialApplication>(`/v1/social/assigned/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
   updateSocialApplicationStatus: (token: string, id: string, status: string) =>
-    request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
+    request<SocialApplication>(`/v1/social/assigned/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   legalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/matters", token)).items,
   assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
