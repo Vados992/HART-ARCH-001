@@ -16,3 +16,10 @@ func TestVerifiedContextAcceptsKnownPurpose(t *testing.T) {
 	c:=VerifiedContext{SubjectID:"00000000-0000-4000-8000-000000000001",TenantID:"00000000-0000-4000-8000-000000000002",Purpose:"case_management",RequestID:"req-123",ExternalSubject:"idp-user"}
 	if err:=c.Validate(); err!=nil { t.Fatalf("expected valid context: %v",err) }
 }
+
+func TestVerifiedContextRestrictsServerOperationAction(t *testing.T) {
+ c:=VerifiedContext{SubjectID:"00000000-0000-4000-8000-000000000001",TenantID:"00000000-0000-4000-8000-000000000002",Purpose:"legal_assistance",RequestID:"req-123",ExternalSubject:"idp-user",Action:"assign_legal_matter"}
+ if err:=c.Validate();err!=nil{t.Fatalf("expected approved operation action: %v",err)}
+ c.Action="client_supplied_admin"
+ if err:=c.Validate();err==nil{t.Fatal("unapproved operation action must be rejected")}
+}
