@@ -39,7 +39,7 @@ func New(db *pgxpool.Pool,v *auth.Introspector,c connectors.Registry,l *slog.Log
  m.Handle("GET /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.listRecoveryPlans)))
  m.Handle("POST /v1/recovery/plans",s.protect("self_access",http.HandlerFunc(s.createRecoveryPlan)))
  m.Handle("GET /v1/social/applications",s.protect("self_access",http.HandlerFunc(s.listSocialApplications)))
- m.Handle("GET /v1/partners/referral-consent",s.protect("social_support",http.HandlerFunc(s.partnerReferralConsent)))
+ m.HandleFunc("GET /v1/partners/referral-consent",s.partnerReferralConsent)
  m.Handle("GET /v1/partners/organizations",s.protect("social_support",http.HandlerFunc(s.listPartnerOrganizations)))
  m.Handle("GET /v1/partners/referrals",s.protect("social_support",http.HandlerFunc(s.listPartnerReferrals)))
  m.Handle("POST /v1/partners/referrals",s.protect("social_support",http.HandlerFunc(s.createPartnerReferral)))
