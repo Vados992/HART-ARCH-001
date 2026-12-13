@@ -77,7 +77,7 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  _=tx.Rollback(ctx)
 
  // A coordinator without an explicit case assignment must see no unrelated case.
- tx,err=authz.BeginScopedTx(ctx,pool,authz.VerifiedContext{SubjectID:staff,TenantID:tenantA,ExternalSubject:subjectStaff,Purpose:"case_management",RequestID:uuid.NewString()})
+ tx,err=authz.BeginScopedTx(ctx,runtimePool,authz.VerifiedContext{SubjectID:staff,TenantID:tenantA,ExternalSubject:subjectStaff,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if err:=tx.QueryRow(ctx,`SELECT count(*) FROM support_cases`).Scan(&visible);err!=nil{t.Fatal(err)}
  if visible!=0{t.Fatalf("unassigned coordinator saw %d cases",visible)}
