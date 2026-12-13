@@ -46,6 +46,23 @@ export type EmploymentOpportunity = {
   description: string;
 };
 
+export type EmploymentApplication = {
+  id: string;
+  opportunity_id: string;
+  opportunity_title: string;
+  status: string;
+  consent_version: string;
+  consented_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EmploymentConsent = {
+  version: string;
+  text: string;
+  disclosure: string;
+};
+
 export type PartnerOrganization = {
   id: string;
   name: string;
@@ -136,6 +153,13 @@ export const hartApi = {
 
   employmentOpportunities: async (token: string) =>
     (await request<{ items: EmploymentOpportunity[] }>("/v1/employment/opportunities", token)).items,
+  employmentConsent: (token: string) => request<EmploymentConsent>("/v1/employment/consent", token),
+  employmentApplications: async (token: string) =>
+    (await request<{ items: EmploymentApplication[] }>("/v1/employment/applications", token)).items,
+  createEmploymentApplication: (token: string, input: { opportunity_id: string; consent_version: string; accepted: boolean }) =>
+    request<{ application: EmploymentApplication; external_delivery: boolean }>("/v1/employment/applications", token, { method: "POST", body: JSON.stringify(input) }),
+  withdrawEmploymentApplication: (token: string, id: string) =>
+    request<EmploymentApplication>(`/v1/employment/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) }),
 
   partnerReferralConsent: (token: string) =>
     request<PartnerReferralConsent>("/v1/partners/referral-consent", token),
