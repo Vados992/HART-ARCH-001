@@ -33,6 +33,8 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  a:=identity{"recovery-veteran-"+uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()}
  b:=identity{"recovery-outsider-"+uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()}
  advisorSubject,advisorUser:="legal-advisor-"+uuid.NewString(),uuid.NewString()
+ coordinatorSubject,coordinatorUser:="case-coordinator-"+uuid.NewString(),uuid.NewString()
+ workerSubject,workerUser:="case-social-worker-"+uuid.NewString(),uuid.NewString()
  for _,v:=range []identity{a,b}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,v.tenant);err!=nil{t.Fatal(err)}
   profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"self_access",RequestID:uuid.NewString()})
@@ -43,12 +45,16 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  }
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,advisorSubject,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='legal_advisor'`,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
+ for _,staff:=range []struct{subject,user,role string}{{coordinatorSubject,coordinatorUser,"coordinator"},{workerSubject,workerUser,"social_worker"}}{
+  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,staff.subject,staff.user,a.tenant);err!=nil{t.Fatal(err)}
+  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code=$3`,staff.user,a.tenant,staff.role);err!=nil{t.Fatal(err)}
+ }
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{t.Fatal(err)}
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{t.Errorf("parse introspection form: %v",err)}
   token:=r.Form.Get("token")
   subject:=""
-  switch token{case "recovery-token-a":subject=a.subject;case "recovery-token-b":subject=b.subject;case "legal-advisor-token":subject=advisorSubject}
+  switch token{case "recovery-token-a":subject=a.subject;case "recovery-token-b":subject=b.subject;case "legal-advisor-token":subject=advisorSubject;case "case-coordinator-token":subject=coordinatorSubject;case "case-worker-token":subject=workerSubject}
   if subject==""{w.WriteHeader(http.StatusUnauthorized);return}
   _=json.NewEncoder(w).Encode(map[string]any{"active":true,"sub":subject,"exp":time.Now().Add(time.Minute).Unix()})
  }))
@@ -61,6 +67,22 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if body!=""{req.Header.Set("Content-Type","application/json")}
   rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req);return rec
  }
+ caseCreated:=call(http.MethodPost,"/v1/cases","recovery-token-a",`{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
+ if caseCreated.Code!=http.StatusCreated{t.Fatalf("case creation failed: %d %s",caseCreated.Code,caseCreated.Body.String())}
+ var caseRecord caseItem
+ if err:=json.Unmarshal(caseCreated.Body.Bytes(),&caseRecord);err!=nil{t.Fatal(err)}
+ coordinatorQueue:=call(http.MethodGet,"/v1/cases","case-coordinator-token","")
+ if coordinatorQueue.Code!=http.StatusOK||!strings.Contains(coordinatorQueue.Body.String(),caseRecord.ID){t.Fatalf("coordinator queue did not include tenant case: %d %s",coordinatorQueue.Code,coordinatorQueue.Body.String())}
+ assignmentBody:="{\"user_id\":\""+workerUser+"\",\"relationship\":\"social_support\"}"
+ assignedCase:=call(http.MethodPost,"/v1/cases/"+caseRecord.ID+"/assign","case-coordinator-token",assignmentBody)
+ if assignedCase.Code!=http.StatusOK{t.Fatalf("case assignment failed: %d %s",assignedCase.Code,assignedCase.Body.String())}
+ workerQueue:=call(http.MethodGet,"/v1/cases","case-worker-token","")
+ if workerQueue.Code!=http.StatusOK||!strings.Contains(workerQueue.Body.String(),caseRecord.ID){t.Fatalf("assigned worker cannot see case: %d %s",workerQueue.Code,workerQueue.Body.String())}
+ caseWaiting:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","case-worker-token",`{"status":"waiting"}`)
+ if caseWaiting.Code!=http.StatusOK{t.Fatalf("assigned worker status update failed: %d %s",caseWaiting.Code,caseWaiting.Body.String())}
+ outsiderCase:=call(http.MethodPatch,"/v1/cases/"+caseRecord.ID+"/status","recovery-token-b",`{"status":"closed"}`)
+ if outsiderCase.Code!=http.StatusNotFound{t.Fatalf("unrelated tenant must not see case: %d %s",outsiderCase.Code,outsiderCase.Body.String())}
+
  created:=call(http.MethodPost,"/v1/recovery/plans","recovery-token-a",`{"goals":["mobility","employment","housing"]}`)
  if created.Code!=http.StatusCreated{t.Fatalf("create failed: %d %s",created.Code,created.Body.String())}
  var plan recoveryPlan
