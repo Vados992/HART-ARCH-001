@@ -35,6 +35,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  advisorSubject,advisorUser:="legal-advisor-"+uuid.NewString(),uuid.NewString()
  coordinatorSubject,coordinatorUser:="case-coordinator-"+uuid.NewString(),uuid.NewString()
  workerSubject,workerUser:="case-social-worker-"+uuid.NewString(),uuid.NewString()
+ verifierSubject,verifierUser:="partner-registry-verifier-"+uuid.NewString(),uuid.NewString()
  for _,v:=range []identity{a,b}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,v.tenant);err!=nil{t.Fatal(err)}
   profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"self_access",RequestID:uuid.NewString()})
@@ -49,6 +50,8 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,staff.subject,staff.user,a.tenant);err!=nil{t.Fatal(err)}
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code=$3`,staff.user,a.tenant,staff.role);err!=nil{t.Fatal(err)}
  }
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,verifierSubject,verifierUser,a.tenant);err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='partner_verifier'`,verifierUser,a.tenant);err!=nil{t.Fatal(err)}
  assignmentSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinatorUser,TenantID:a.tenant,ExternalSubject:coordinatorSubject,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if _,err:=assignmentSeedTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{_ = assignmentSeedTx.Rollback(ctx);t.Fatal(err)}
@@ -141,12 +144,16 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
 
  consent:=call(http.MethodGet,"/v1/partners/referral-consent","fixture-a","")
  if consent.Code!=http.StatusOK||!strings.Contains(consent.Body.String(),"not transmitted"){t.Fatalf("partner referral consent disclosure missing: %d %s",consent.Code,consent.Body.String())}
- var partnerID string
- err=migrator.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
- VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social'],now()) RETURNING id::text`,a.tenant).Scan(&partnerID)
+ partnerSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:verifierUser,TenantID:a.tenant,ExternalSubject:verifierSubject,Purpose:"administration",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
- if _,err:=migrator.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
- VALUES($1::uuid,'Unverified Partner',ARRAY['housing'],NULL)`,a.tenant);err!=nil{t.Fatal(err)}
+ var partnerID string
+ err=partnerSeedTx.QueryRow(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
+ VALUES($1::uuid,'Verified Housing Partner',ARRAY['housing','social'],NULL) RETURNING id::text`,a.tenant).Scan(&partnerID)
+ if err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=partnerSeedTx.Exec(ctx,`UPDATE partners.organizations SET verified_at=now() WHERE id=$1::uuid`,partnerID);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
+ if _,err:=partnerSeedTx.Exec(ctx,`INSERT INTO partners.organizations(tenant_id,name,service_types,verified_at)
+ VALUES($1::uuid,'Unverified Partner',ARRAY['housing'],NULL)`,a.tenant);err!=nil{_ = partnerSeedTx.Rollback(ctx);t.Fatal(err)}
+ if err:=partnerSeedTx.Commit(ctx);err!=nil{t.Fatal(err)}
  directory:=call(http.MethodGet,"/v1/partners/organizations?service_type=housing","fixture-a","")
  if directory.Code!=http.StatusOK||!strings.Contains(directory.Body.String(),"Verified Housing Partner")||strings.Contains(directory.Body.String(),"Unverified Partner"){t.Fatalf("verified partner directory filter failed: %d %s",directory.Code,directory.Body.String())}
  noConsent:=call(http.MethodPost,"/v1/partners/referrals","fixture-a",`{"organization_id":"`+partnerID+`","service_type":"housing","consent_version":"1.0","accepted":false}`)
