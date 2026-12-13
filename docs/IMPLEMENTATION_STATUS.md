@@ -1,35 +1,55 @@
 # Implementation status — feature/hart-platform-completion
 
-## Implemented in this branch
-- Initial backend and PostgreSQL migration foundation with domain schemas.
-- Role-specific web interface prototype; role switching is demonstrative and is not an authorization control.
-- Deny-by-default ABAC policy evaluator in `internal/authz/policy.go`.
-- Unit tests for tenant isolation, assignment and purpose constraints, sensitive-data role separation, self-service read-only access and default-deny behavior.
-- `VerifiedContext` validation and `BeginScopedTx` helper in `internal/authz/transaction.go`. It validates internal UUIDs, external IdP subject and allow-listed purpose, then sets user, tenant, external subject, purpose, request ID and step-up values transaction-locally with PostgreSQL `set_config(..., true)`.
-- Migration `004_request_scoped_abac_rls.sql` adds explicit veteran-to-staff assignments and tightens selected clinical, psychological, recovery, social and legal RLS policies around tenant, purpose and assignment.
-- Migration runner now sorts embedded SQL migrations and records applied versions in `public.hart_schema_migrations`, avoiding repeated application on normal restarts.
-- Added PostgreSQL integration tests for migration idempotency, cross-tenant row isolation, cross-tenant INSERT rejection, unassigned coordinator denial, transaction-local context values and pooled-connection context reset. The RLS scenarios run through a separate non-superuser runtime role without `BYPASSRLS` or table ownership.
-- CI provisions PostgreSQL 16, creates a non-superuser/no-`BYPASSRLS` test role and runs database integration tests alongside Go tests and `go vet`, web build and secret scanning.
-- Native Expo/React Native client foundation with OIDC Authorization Code + PKCE, SecureStore token handling, authenticated profile and basic support-case list/create flow. TypeScript validation is included in CI.
-- Separate runtime and migration database credentials, least-privilege runtime grants in migration 006, and a dedicated `cmd/hart-migrate` deployment command. Production API startup does not apply schema migrations.
-- Integration contracts, production readiness gates, AI boundary and backup script.
+## Verified in CI
 
-## Important integration boundary
-The ABAC evaluator and scoped-transaction helper are implemented as reusable building blocks, but they are **not yet wired into every HTTP middleware/handler or every protected database operation**. The caller must construct `VerifiedContext` only from validated identity-provider claims and server-side authorization state. Purpose and step-up must never be accepted directly from client-supplied headers or request bodies. The helper does not itself authenticate a user, validate a treatment relationship, or prove that every handler uses the transaction.
+The following engineering slices have been committed to this branch. The current CI run must still be checked after the newest recovery workflow commits.
 
-Migration 004 has been authored but has not been applied to a live PostgreSQL instance in this workflow. RLS behavior, SQL privileges, SECURITY DEFINER ownership/search_path, and policy recursion must be validated with a real PostgreSQL integration test suite before relying on these policies.
+- **Identity middleware:** protected HTTP routes validate opaque OAuth 2.0 access tokens through RFC 7662 introspection, reject inactive/expired tokens, optionally validate issuer/audience, and resolve the IdP subject through a trusted, pre-provisioned authz.identities mapping. Tenant, internal user ID, roles, purpose and step-up are never accepted from client request data.
+- **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
+- **ABAC:** deny-by-default ABAC checks are invoked by the currently registered protected handlers. Case-list results are checked row by row after database RLS filtering. Clinical and psychological routes are deliberately not exposed.
+- **PostgreSQL RLS:** CI provisions PostgreSQL 16 and a non-superuser runtime role without BYPASSRLS or protected-table ownership. Integration tests cover migration idempotency, cross-tenant row isolation, spoofed-tenant inserts, unassigned coordinator denial, transaction-local context reset on a reused connection, tenant-scoped audit writes, OIDC middleware and tenant-scoped recovery workflow behavior.
+- **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
+- **HART-CASE:** authenticated support request list/create endpoints with tenant isolation and assignment-aware access checks. Full case assignment, escalation, SLA and closure workflows are not complete.
+- **HART-RECOVERY:** authenticated recovery plan list/create/status-transition workflow. Goals are restricted to a controlled non-clinical code set; lifecycle transitions are validated and audited.
+- **HART-ANALYTICS:** first tenant-scoped support-case aggregation workload, grouped by category/status and suppressed below a cohort size of five. A protected summary endpoint exposes stored aggregates. The workload requires a provisioned service identity with the analytics_service role.
+- **HART-AI navigation foundation:** deterministic retrieval of verified tenant service-directory entries, purpose-bound to social_support. This is not a generative AI model and makes no diagnosis, eligibility, referral or treatment decision.
+- **Connector gateway foundation:** generic HTTPS OAuth2 client-credentials gateway with explicit enablement/approval, host-bound relative paths, bounded request/response sizes, token caching and redirects disabled. No government provider adapter is considered connected or authorized.
+- **Native mobile foundation:** Expo/React Native client with OIDC Authorization Code + PKCE, secure token storage, profile workspace and basic support-case flow. TypeScript validation runs in CI.
+- **Deployment foundation:** separate migration command and runtime/migration credentials, non-root distroless API container, Docker Compose local environment, and CI checks for Go tests/vet, PostgreSQL integration, web build, mobile typecheck, container build/Compose validation and secret scanning.
+
+## Current API surface
+
+- GET /v1/me
+- GET /v1/profile
+- PUT /v1/profile
+- GET /v1/cases
+- POST /v1/cases
+- GET /v1/recovery/plans
+- POST /v1/recovery/plans
+- PATCH /v1/recovery/plans/{id}
+- GET /v1/analytics/summary
+- GET /v1/ai/navigation
+- GET /v1/connectors/status
+
+Every route above is registered through the verified middleware and uses the scoped request transaction for protected database operations. /healthz and /readyz are operational health endpoints.
 
 ## Still incomplete
-- Expand route coverage as additional module endpoints are implemented; each new protected route must register through the verified middleware and use the transaction from request context.
-- Add complete ABAC policy coverage for all module resource types and actions, including clinical/psychological RLS integration scenarios and step-up claims.
-- Extend scoped transaction enforcement to every future module repository and verify no unscoped pool query can access protected data.
-- Extend PostgreSQL integration coverage to clinical/psychological purpose mismatch, step-up absence, specialist role separation, INSERT/UPDATE WITH CHECK and privilege escalation.
-- Complete business workflows and CRUD/API coverage for the remaining modules. HART-ID, a first HART-PROFILE slice and a first HART-CASE slice are present; the 12-module platform is not complete.
-- Native mobile client currently covers authentication, identity workspace and basic support-case flow only. Offline sync, push, biometrics/step-up, full coordinator/admin journeys, localization, accessibility, app signing and device security testing remain outstanding.
-- Analytics ingestion, aggregation pipeline and dashboards are not implemented.
-- AI service is not deployed; only safe-use boundaries are documented.
-- Generic HTTPS/OAuth connector gateway with target-host validation, bounded payloads, request correlation and approval gates is implemented and tested. Provider-specific Diia, ЄДРВВ, ЕСОЗ and НСЗУ adapters are not connected; official specifications, legal basis, agreements, sandbox credentials and contract tests are required.
-- Production KMS/HSM, managed secrets, immutable external audit sink, tested PITR/restore, Kubernetes deployment automation, observability, load testing and independent penetration testing remain outstanding.
 
-## Safety and deployment status
-This branch is an incremental engineering foundation, not a complete or production-approved platform. Do not process real veteran, medical or psychological records. Use synthetic data only until legal, security, clinical governance, integration and operational gates have been independently completed.
+- **HART-ID:** production identity-provider configuration, identity proofing, MFA/step-up assurance mapping, lifecycle/revocation synchronization and trusted provisioning automation.
+- **HART-MED and HART-PSY:** no clinical or psychological API workflows are exposed. The RLS foundation exists, but encryption/key management, treatment relationship verification, clinician governance, step-up claims, audit review and complete database-level denial tests remain prerequisites.
+- **HART-SOCIAL and HART-LEGAL:** underlying tables and policy foundations exist, but application intake, case assignment, evidence/document handling, workflow states, notifications and closure workflows are not complete.
+- **HART-WORK:** opportunity schema exists; employer onboarding, candidate matching, consent, applications and outcome workflows are not implemented.
+- **HART-PARTNERS:** verified directory read is available; partner onboarding, credential verification, agreements, referrals, status lifecycle and external partner portal are not complete.
+- **HART-CASE:** assignment lifecycle, coordinator queues, escalation, SLA timers, notifications, reassignment, closure and appeal workflows remain outstanding.
+- **HART-RECOVERY:** initial self-service lifecycle exists; coordinator collaboration, milestones, referrals, outcome evidence and cross-module orchestration remain outstanding.
+- **HART-ANALYTICS:** current pipeline is a first slice only. Additional module feeds, dashboards, data-quality monitoring, disclosure review, differential privacy, export controls and retention automation remain outstanding.
+- **HART-AI:** no model-backed AI inference service is deployed. Model selection, approved hosting, prompt/data minimization, retrieval citations, evaluation, monitoring, human review and model-risk governance remain outstanding.
+- **Integrations:** no Diia, ЄДРВВ, ЕСОЗ, НСЗУ or other official production connector is connected. Each requires current official specifications, legal basis, agreements, sandbox credentials and authority approval. The generic gateway is not a substitute for provider-specific adapters and contract tests.
+- **Mobile:** coordinator/admin workflows, offline-safe design, push notifications, localization, accessibility review, biometric step-up, device security tests, app signing and store release are outstanding.
+- **Production infrastructure:** no production Kubernetes deployment, ingress/TLS policy, managed secrets, KMS/HSM, immutable external audit sink, tested backup restore/PITR, monitoring/alerting, disaster recovery exercise, load test or independent penetration test has been completed.
+
+## Security and operational boundary
+
+This branch is an incremental engineering build, not a complete or production-approved national platform. CI tests use synthetic records and a local PostgreSQL 16 service; they do not prove readiness against a managed production database. Do not process real veteran, medical or psychological records until legal, security, clinical governance, integration and operational gates have been independently completed.
+
+The identity mapping lookup is a pre-transaction bootstrap lookup against the trusted identity directory; after it resolves the internal subject and tenant, protected domain queries run only inside the request-scoped transaction. Step-up is currently always false because no approved IdP assurance claim has been configured. Sensitive clinical and psychological API routes remain unavailable.
