@@ -54,8 +54,11 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
  }
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.roles(code,description) VALUES('coordinator','Integration test coordinator') ON CONFLICT(code) DO NOTHING`);err!=nil{t.Fatal(err)}
  if _,err:=pool.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='coordinator'`,staff,tenantA);err!=nil{t.Fatal(err)}
- for _,v:=range []struct{id,title,subject,tenant string}{{caseA,"Tenant A case",subjectA,tenantA},{caseB,"Tenant B case",subjectB,tenantB}} {
-  if _,err:=pool.Exec(ctx,`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1::uuid,$2,'','social',$3,$4::uuid)`,v.id,v.title,v.subject,v.tenant);err!=nil{t.Fatal(err)}
+ for _,v:=range []struct{id,title,subject,user,tenant string}{{caseA,"Tenant A case",subjectA,userA,tenantA},{caseB,"Tenant B case",subjectB,userB,tenantB}} {
+  seedTx,err:=authz.BeginScopedTx(ctx,pool,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"case_management",RequestID:uuid.NewString()})
+  if err!=nil{t.Fatal(err)}
+  if _,err:=seedTx.Exec(ctx,`INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1::uuid,$2,'','social',$3,$4::uuid)`,v.id,v.title,v.subject,v.tenant);err!=nil{_ = seedTx.Rollback(ctx);t.Fatal(err)}
+  if err:=seedTx.Commit(ctx);err!=nil{t.Fatal(err)}
  }
 
  // The veteran can see only their own tenant's case.
