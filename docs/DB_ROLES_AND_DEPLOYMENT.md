@@ -25,7 +25,7 @@ The local credentials in the example file are development-only and must be repla
 1. Provision the database, schema owner, runtime login, and grants through the managed database control plane.
 2. Ensure the runtime login has neither `SUPERUSER`, `BYPASSRLS`, nor ownership of protected tables.
 3. Inject `MIGRATIONS_DATABASE_URL` only into the one-shot migration job.
-4. Run `go run ./cmd/hart-migrate` as a deployment step using the migration identity.
+4. Run the migration binary from the same immutable image as a one-shot deployment step: `docker run --rm --entrypoint /hart-migrate --env MIGRATIONS_DATABASE_URL "$HART_MIGRATIONS_IMAGE"`. Inject the migration URL only into this job.
 5. Start API replicas with `APP_ENV=production` and only `DATABASE_URL` for `hart_runtime`; the API process does not apply schema migrations in production.
 6. Verify schema version, RLS tests, health/readiness, backups and restore before opening traffic.
 
