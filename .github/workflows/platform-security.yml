@@ -97,4 +97,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scan repository for secrets
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --no-git --redact
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --no-git --redact --verbose
