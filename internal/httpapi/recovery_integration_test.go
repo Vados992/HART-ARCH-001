@@ -36,6 +36,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  coordinatorSubject,coordinatorUser:="case-coordinator-"+uuid.NewString(),uuid.NewString()
  workerSubject,workerUser:="case-social-worker-"+uuid.NewString(),uuid.NewString()
  verifierSubject,verifierUser:="partner-registry-verifier-"+uuid.NewString(),uuid.NewString()
+ publisherSubject,publisherUser:="employment-opportunity-publisher-"+uuid.NewString(),uuid.NewString()
  for _,v:=range []identity{a,b}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,v.tenant);err!=nil{t.Fatal(err)}
   profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"self_access",RequestID:uuid.NewString()})
@@ -52,6 +53,8 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  }
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,verifierSubject,verifierUser,a.tenant);err!=nil{t.Fatal(err)}
  if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='partner_verifier'`,verifierUser,a.tenant);err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,publisherSubject,publisherUser,a.tenant);err!=nil{t.Fatal(err)}
+ if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='opportunity_publisher'`,publisherUser,a.tenant);err!=nil{t.Fatal(err)}
  assignmentSeedTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:coordinatorUser,TenantID:a.tenant,ExternalSubject:coordinatorSubject,Purpose:"case_management",RequestID:uuid.NewString()})
  if err!=nil{t.Fatal(err)}
  if _,err:=assignmentSeedTx.Exec(ctx,`INSERT INTO authz.veteran_assignments(veteran_id,user_id,tenant_id,relationship,active) VALUES($1::uuid,$2::uuid,$3::uuid,'legal_assistance',true)`,a.profile,advisorUser,a.tenant);err!=nil{_ = assignmentSeedTx.Rollback(ctx);t.Fatal(err)}
