@@ -36,9 +36,9 @@ type Gateway struct { cfg ProviderConfig; base *url.URL; tokenURL *url.URL; clie
 
 func NewGateway(cfg ProviderConfig)(*Gateway,error){
  if strings.TrimSpace(cfg.Name)==""||cfg.ClientID==""||cfg.ClientSecret==""{return nil,errors.New("provider identity and OAuth credentials are required")}
- base,err:=url.ParseRequestURI(cfg.BaseURL);if err!=nil||base.Scheme!="https"||base.Host==""||base.User!=nil{return nil,errors.New("provider base URL must be HTTPS")}
- token,err:=url.ParseRequestURI(cfg.TokenURL);if err!=nil||token.Scheme!="https"||token.Host==""||token.User!=nil{return nil,errors.New("provider token URL must be HTTPS")}
- client:=cfg.HTTPClient;if client==nil{client=&http.Client{Timeout:10*time.Second}}
+ base,err:=url.ParseRequestURI(cfg.BaseURL);if err!=nil||base.Scheme!="https"||base.Host==""||base.User!=nil||base.RawQuery!=""||base.Fragment!=""{return nil,errors.New("provider base URL must be HTTPS and contain no query or fragment")}
+ token,err:=url.ParseRequestURI(cfg.TokenURL);if err!=nil||token.Scheme!="https"||token.Host==""||token.User!=nil||token.Fragment!=""{return nil,errors.New("provider token URL must be HTTPS and contain no fragment")}
+ client:=&http.Client{Timeout:10*time.Second}\n if cfg.HTTPClient!=nil{client=cfg.HTTPClient.Clone()}\n // Provider redirects are never followed: a redirect could otherwise turn a trusted\n // connector request into an unreviewed destination or credential-forwarding path.\n client.CheckRedirect=func(_ *http.Request,_ []*http.Request)error{return http.ErrUseLastResponse}
  return &Gateway{cfg:cfg,base:base,tokenURL:token,client:client},nil
 }
 
