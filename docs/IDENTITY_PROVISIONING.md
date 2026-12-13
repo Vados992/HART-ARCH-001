@@ -1,0 +1,40 @@
+# Identity provisioning and API authorization
+
+## Trust model
+
+The API validates bearer tokens through the configured RFC 7662 introspection endpoint. The introspected `sub` is then resolved through `authz.identities` to an internal UUID user and tenant. A missing, inactive or ambiguous mapping fails closed.
+
+The public API never creates identity mappings and never accepts user IDs, tenant IDs, roles, purpose or step-up state from request data. The `authz.identities` table must be provisioned by a trusted administrative process after the identity provider has verified the person and the tenant relationship.
+
+## Provisioning
+
+Run as a database operator through a controlled migration/administrative channel. Replace all example values with validated identifiers. Do not execute this example against production without the organization's approval and change record.
+
+```sql
+INSERT INTO authz.identities(subject, user_id, tenant_id, active)
+VALUES ('<verified-idp-subject>', '<internal-user-uuid>', '<tenant-uuid>', true);
+
+INSERT INTO authz.user_roles(user_id, role_id, tenant_id)
+SELECT '<internal-user-uuid>'::uuid, r.id, '<tenant-uuid>'::uuid
+FROM authz.roles r
+WHERE r.code = 'veteran';
+```
+
+Allowed role codes are defined by the `authz.roles` catalogue in migration 002. Role assignment changes must be audited by the trusted provisioning process. Do not grant the `admin` role to service accounts or general support staff.
+
+## Request behavior
+
+- `/v1/me`: server-derived purpose `self_access`.
+- `/v1/cases`: server-derived purpose `case_management`.
+- `/v1/connectors/status`: server-derived purpose `administration`; ABAC requires an administrative or auditor role.
+- A transaction is opened for each protected request. PostgreSQL context values are transaction-local and cleared at commit/rollback.
+- Responses are buffered until transaction commit, so a failed commit cannot be reported as a successful API response.
+- Role membership is loaded inside the scoped transaction. ABAC decisions are made server-side and PostgreSQL RLS remains the database enforcement layer.
+
+## Important limits
+
+The current introspection contract does not establish a verified MFA/step-up claim. The middleware therefore always sets step-up to false. Sensitive clinical and psychological routes must remain unavailable until an approved provider-specific assurance claim is implemented and independently tested.
+
+Legacy case records with a null `tenant_id` become invisible under the new RLS policy. They require a controlled, verified tenant backfill before they can be accessed. Never infer tenant ownership from user-supplied values.
+
+The application database role must not be a PostgreSQL superuser and must not have `BYPASSRLS`. Production deployments must use separate migration-owner and runtime roles, with runtime grants restricted to required operations.
