@@ -1,4 +1,6 @@
-import React, { FormEvent, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { createRoot } from "react-dom/client";
 import { loadAuthenticatedUser, signIn, signOut } from "./auth";
 import {
   hartApi, Me, Profile, SupportCase, RecoveryPlan, SocialApplication,
@@ -74,6 +76,8 @@ function App() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
+  const [employmentConsentAccepted,setEmploymentConsentAccepted] = useState(false);
+  const [partnerConsentAccepted,setPartnerConsentAccepted] = useState(false);
 
   const refresh = async (token=accessToken, roles=me?.roles ?? []) => {
     if (!token || !roles.length) return;
@@ -194,14 +198,16 @@ function App() {
 
     {veteran&&<section className="panel">
       <h2>Працевлаштування</h2>
-      <div className="records">{workspace.opportunities.map(item=><article className="record" key={item.id}><div><b>{item.title}</b><p>{item.description}</p></div><button disabled={busy} onClick={()=>{const consent=workspace.employmentConsent;if(!consent)return;void run(()=>hartApi.createEmploymentApplication(accessToken,item.id,consent.version),"Інтерес до вакансії зафіксовано всередині HART; роботодавцю його не надіслано.");}}>Зафіксувати інтерес</button></article>)}</div>
+      {workspace.employmentConsent&&<div className="consent"><p>{workspace.employmentConsent.text}</p><small>{workspace.employmentConsent.disclosure} · Версія {workspace.employmentConsent.version}</small><label><input type="checkbox" checked={employmentConsentAccepted} onChange={e=>setEmploymentConsentAccepted(e.target.checked)}/> Я погоджуюся з умовами фіксації внутрішньої заявки.</label></div>}
+      <div className="records">{workspace.opportunities.map(item=><article className="record" key={item.id}><div><b>{item.title}</b><p>{item.description}</p></div><button disabled={busy||!employmentConsentAccepted} onClick={()=>{const consent=workspace.employmentConsent;if(!consent)return;void run(async()=>{await hartApi.createEmploymentApplication(accessToken,item.id,consent.version);setEmploymentConsentAccepted(false);},"Інтерес до вакансії зафіксовано всередині HART; роботодавцю його не надіслано.");}}>Зафіксувати інтерес</button></article>)}</div>
       <small>Заявки зберігаються всередині HART і не передаються роботодавцям. Текст згоди потребує юридичного погодження.</small>
       <div className="records">{workspace.employment.map(item=><article className="record" key={item.id}><div><b>{item.opportunity_title}</b><p>{item.status}</p></div>{item.status==="submitted"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawEmploymentApplication(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
     </section>}
 
     {veteran&&<section className="panel">
       <h2>Перевірені партнери</h2>
-      <div className="records">{workspace.partners.map(org=><article className="record" key={org.id}><div><b>{org.name}</b><p>{org.service_types.join(" · ")}</p></div>{org.service_types.map(type=><button key={type} className="secondary" disabled={busy} onClick={()=>{const consent=workspace.partnerConsent;if(!consent)return;void run(()=>hartApi.createPartnerReferral(accessToken,org.id,type,consent.version),"Запит зафіксовано всередині HART; партнеру його не надіслано.");}}>Запит: {type}</button>)}</article>)}</div>
+      {workspace.partnerConsent&&<div className="consent"><p>{workspace.partnerConsent.text}</p><small>{workspace.partnerConsent.disclosure} · Версія {workspace.partnerConsent.version}</small><label><input type="checkbox" checked={partnerConsentAccepted} onChange={e=>setPartnerConsentAccepted(e.target.checked)}/> Я погоджуюся з умовами внутрішнього запиту.</label></div>}
+      <div className="records">{workspace.partners.map(org=><article className="record" key={org.id}><div><b>{org.name}</b><p>{org.service_types.join(" · ")}</p></div>{org.service_types.map(type=><button key={type} className="secondary" disabled={busy||!partnerConsentAccepted} onClick={()=>{const consent=workspace.partnerConsent;if(!consent)return;void run(async()=>{await hartApi.createPartnerReferral(accessToken,org.id,type,consent.version);setPartnerConsentAccepted(false);},"Запит зафіксовано всередині HART; партнеру його не надіслано.");}}>Запит: {type}</button>)}</article>)}</div>
       <small>Направлення не передаються зовнішнім організаціям у цій версії. Текст згоди потребує юридичного погодження.</small>
       <div className="records">{workspace.referrals.map(item=><article className="record" key={item.id}><div><b>{item.organization_name}</b><p>{item.service_type} · {item.status}</p></div>{item.status==="submitted"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawPartnerReferral(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
     </section>}
