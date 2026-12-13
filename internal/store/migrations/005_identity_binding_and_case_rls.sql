@@ -36,7 +36,16 @@ WITH CHECK (
  AND created_by=current_setting('app.subject',true)
 );
 
--- Tenant-scope the legacy append-only audit table used by the current API.\nALTER TABLE audit_events ADD COLUMN IF NOT EXISTS tenant_id uuid;\nALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;\nALTER TABLE audit_events FORCE ROW LEVEL SECURITY;\nDROP POLICY IF EXISTS audit_events_tenant_scope ON audit_events;\nCREATE POLICY audit_events_tenant_scope ON audit_events\nUSING (tenant_id=authz.current_tenant_id())\nWITH CHECK (tenant_id=authz.current_tenant_id());\n\n-- Prevent API identities from reading or modifying audit history outside their tenant.
+-- Tenant-scope the legacy append-only audit table used by the current API.
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS tenant_id uuid;
+ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS audit_events_tenant_scope ON audit_events;
+CREATE POLICY audit_events_tenant_scope ON audit_events
+USING (tenant_id=authz.current_tenant_id())
+WITH CHECK (tenant_id=authz.current_tenant_id());
+
+-- Prevent API identities from reading or modifying audit history outside their tenant.
 ALTER TABLE audit.events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit.events FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS audit_events_request_scope ON audit.events;
