@@ -64,3 +64,17 @@ func TestEmploymentOpportunityDirectoryRequiresApprovedRoleAndPurpose(t *testing
  unknown:=Subject{ID:"u1",TenantID:"t1",Roles:[]string{"unknown"}}
  if got:=Evaluate(unknown,"read",r,RequestContext{Purpose:"employment_support"});got.Allow{t.Fatalf("unapproved role must be denied: %+v",got)}
 }
+
+func TestLegalMattersRequireOwnerOrAssignedLegalAdvisor(t *testing.T) {
+ r:=Resource{Type:"legal_matter",TenantID:"t1",Sensitivity:"standard"}
+ veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
+ if got:=Evaluate(veteran,"create",Resource{Type:"legal_matter",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"},RequestContext{Purpose:"legal_assistance"});!got.Allow{t.Fatalf("veteran should create own matter: %+v",got)}
+ if got:=Evaluate(veteran,"read",Resource{Type:"legal_matter",TenantID:"t1",OwnerID:"v1",Sensitivity:"standard"},RequestContext{Purpose:"self_access"});got.Allow{t.Fatalf("legal matter must require legal_assistance purpose: %+v",got)}
+ advisor:=Subject{ID:"l1",TenantID:"t1",Roles:[]string{"legal_advisor"}}
+ assigned:=r;assigned.AssignedUserID="l1"
+ if got:=Evaluate(advisor,"read",assigned,RequestContext{Purpose:"legal_assistance"});!got.Allow{t.Fatalf("assigned legal advisor should read matter: %+v",got)}
+ if got:=Evaluate(advisor,"update",assigned,RequestContext{Purpose:"legal_assistance"});!got.Allow{t.Fatalf("assigned legal advisor should update matter: %+v",got)}
+ if got:=Evaluate(advisor,"read",r,RequestContext{Purpose:"legal_assistance"});got.Allow{t.Fatalf("unassigned legal advisor must be denied: %+v",got)}
+ admin:=Subject{ID:"a1",TenantID:"t1",Roles:[]string{"admin"}}
+ if got:=Evaluate(admin,"read",r,RequestContext{Purpose:"legal_assistance"});got.Allow{t.Fatalf("tenant admin must not receive blanket legal matter access: %+v",got)}
+}
