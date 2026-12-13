@@ -15,6 +15,7 @@ import (
  "github.com/google/uuid"
  "github.com/jackc/pgx/v5/pgxpool"
  "github.com/Vados992/HART-ARCH-001/internal/auth"
+ "github.com/Vados992/HART-ARCH-001/internal/authz"
  "github.com/Vados992/HART-ARCH-001/internal/config"
  "github.com/Vados992/HART-ARCH-001/internal/connectors"
  "github.com/Vados992/HART-ARCH-001/internal/store"
@@ -33,7 +34,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  b:=identity{"recovery-outsider-"+uuid.NewString(),uuid.NewString(),uuid.NewString(),uuid.NewString()}
  for _,v:=range []identity{a,b}{
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2::uuid,$3::uuid)`,v.subject,v.user,v.tenant);err!=nil{t.Fatal(err)}
-  if _,err:=migrator.Exec(ctx,`INSERT INTO veteran.profiles(id,user_id,tenant_id,display_name,preferred_language) VALUES($1::uuid,$2::uuid,$3::uuid,'Test Veteran','en')`,v.profile,v.user,v.tenant);err!=nil{t.Fatal(err)}
+  profileTx,err:=authz.BeginScopedTx(ctx,runtime,authz.VerifiedContext{SubjectID:v.user,TenantID:v.tenant,ExternalSubject:v.subject,Purpose:"self_access",RequestID:uuid.NewString()})
+  if err!=nil{t.Fatal(err)}
+  if _,err:=profileTx.Exec(ctx,`INSERT INTO veteran.profiles(id,user_id,tenant_id,display_name,preferred_language) VALUES($1::uuid,$2::uuid,$3::uuid,'Test Veteran','en')`,v.profile,v.user,v.tenant);err!=nil{_ = profileTx.Rollback(ctx);t.Fatal(err)}
+  if err:=profileTx.Commit(ctx);err!=nil{t.Fatal(err)}
   if _,err:=migrator.Exec(ctx,`INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code='veteran'`,v.user,v.tenant);err!=nil{t.Fatal(err)}
  }
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
