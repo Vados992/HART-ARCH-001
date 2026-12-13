@@ -108,10 +108,13 @@ export const hartApi = {
     request<RecoveryPlan>(`/v1/recovery/plans/${id}`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   socialApplications: async (token: string) => (await request<{ items: SocialApplication[] }>("/v1/social/applications", token)).items,
+  assignedSocialApplications: async (token: string) => (await request<{ items: SocialApplication[] }>("/v1/social/assigned", token)).items,
   createSocialApplication: (token: string, serviceCode: string) =>
     request<SocialApplication>("/v1/social/applications", token, { method: "POST", body: JSON.stringify({ service_code: serviceCode }) }),
   withdrawSocialApplication: (token: string, id: string) =>
     request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) }),
+  updateSocialApplicationStatus: (token: string, id: string, status: string) =>
+    request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
 
   legalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/matters", token)).items,
   createLegalMatter: (token: string, matterCode: string) =>
