@@ -49,7 +49,7 @@ func(s *Server)listPartnerOrganizations(w http.ResponseWriter,r *http.Request){
  p,tx:=getP(r),getTx(r)
  if !s.authorize(p,"read",authz.Resource{Type:"service_directory",TenantID:p.TenantID,Sensitivity:"standard"},"social_support",false){writeError(w,403,"abac_denied");return}
  serviceType,err:=ai.NormalizeServiceType(r.URL.Query().Get("service_type"))
- if err!=nil{writeError(w,400,"service_type_invalid");return}
+ if err!=nil||(serviceType!=""&&!partnerReferralServiceTypes[serviceType]){writeError(w,400,"service_type_invalid");return}
  rows,err:=tx.Query(r.Context(),`SELECT o.id::text,o.name,
  ARRAY(SELECT u.service_type FROM unnest(o.service_types) AS u(service_type)
        WHERE u.service_type=ANY(ARRAY['social','legal','employment','education','housing','benefits']::text[]))
