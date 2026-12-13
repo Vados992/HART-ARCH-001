@@ -14,6 +14,7 @@ import (
 )
 
 const partnerReferralConsentVersion="1.0"
+var partnerReferralServiceTypes=map[string]bool{"social":true,"legal":true,"employment":true,"education":true,"housing":true,"benefits":true}
 const partnerReferralConsentText="I authorize HART to record this referral request for the selected verified organization. This request is stored inside HART only; it is not transmitted to the organization by this endpoint. I can withdraw the request while it remains submitted."
 
 type partnerOrganization struct {
@@ -49,10 +50,14 @@ func(s *Server)listPartnerOrganizations(w http.ResponseWriter,r *http.Request){
  if !s.authorize(p,"read",authz.Resource{Type:"service_directory",TenantID:p.TenantID,Sensitivity:"standard"},"social_support",false){writeError(w,403,"abac_denied");return}
  serviceType,err:=ai.NormalizeServiceType(r.URL.Query().Get("service_type"))
  if err!=nil{writeError(w,400,"service_type_invalid");return}
- rows,err:=tx.Query(r.Context(),`SELECT id::text,name,service_types
- FROM partners.organizations
- WHERE tenant_id=$1::uuid AND verified_at IS NOT NULL AND ($2='' OR $2=ANY(service_types))
- ORDER BY name LIMIT 100`,p.TenantID,serviceType)
+ rows,err:=tx.Query(r.Context(),`SELECT o.id::text,o.name,
+ ARRAY(SELECT u.service_type FROM unnest(o.service_types) AS u(service_type)
+       WHERE u.service_type=ANY(ARRAY['social','legal','employment','education','housing','benefits']::text[]))
+ FROM partners.organizations o
+ WHERE o.tenant_id=$1::uuid AND o.verified_at IS NOT NULL
+   AND o.service_types && ARRAY['social','legal','employment','education','housing','benefits']::text[]
+   AND ($2='' OR $2=ANY(o.service_types))
+ ORDER BY o.name LIMIT 100`,p.TenantID,serviceType)
  if err!=nil{writeError(w,500,"partner_directory_unavailable");return}
  defer rows.Close()
  items:=[]partnerOrganization{}
@@ -87,7 +92,7 @@ func(s *Server)createPartnerReferral(w http.ResponseWriter,r *http.Request){
  if err:=d.Decode(&in);err!=nil{writeError(w,400,"invalid_json");return}
  if _,err:=uuid.Parse(in.OrganizationID);err!=nil{writeError(w,400,"organization_id_invalid");return}
  serviceType,err:=ai.NormalizeServiceType(in.ServiceType)
- if err!=nil||serviceType==""{writeError(w,400,"service_type_invalid");return}
+ if err!=nil||serviceType==""||!partnerReferralServiceTypes[serviceType]{writeError(w,400,"service_type_invalid");return}
  if !in.Accepted||in.ConsentVersion!=partnerReferralConsentVersion{writeError(w,400,"current_referral_consent_required");return}
  var veteranID string
  err=tx.QueryRow(r.Context(),`SELECT id::text FROM veteran.profiles WHERE user_id=$1::uuid AND tenant_id=$2::uuid`,p.UserID,p.TenantID).Scan(&veteranID)
