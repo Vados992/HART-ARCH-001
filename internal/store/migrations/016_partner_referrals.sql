@@ -45,6 +45,7 @@ BEGIN
  IF OLD.status<>'submitted' OR NEW.status<>'withdrawn' THEN
   RAISE EXCEPTION 'only submitted referrals may be withdrawn' USING ERRCODE='23514';
  END IF;
+ NEW.updated_at=now();
  RETURN NEW;
 END $body$;
 DROP TRIGGER IF EXISTS partner_referral_status_transition ON partners.referrals;
@@ -100,5 +101,5 @@ GRANT USAGE ON SCHEMA partners TO hart_runtime;
 REVOKE INSERT,UPDATE ON TABLE partners.referrals FROM hart_runtime;
 GRANT SELECT ON TABLE partners.referrals TO hart_runtime;
 GRANT INSERT(veteran_id,tenant_id,organization_id,service_type,status,consent_version,consented_at) ON TABLE partners.referrals TO hart_runtime;
-GRANT UPDATE(status,updated_at) ON TABLE partners.referrals TO hart_runtime;
+GRANT UPDATE(status) ON TABLE partners.referrals TO hart_runtime;
 COMMIT;
