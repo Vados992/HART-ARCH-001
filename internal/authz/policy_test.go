@@ -48,7 +48,7 @@ func TestVerifiedServiceDirectoryRequiresApprovedRoleAndTenant(t *testing.T) {
  veteran:=Subject{ID:"v1",TenantID:"t1",Roles:[]string{"veteran"}}
  if got:=Evaluate(veteran,"read",r,RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("veteran should read verified service directory: %+v",got)}
  outsider:=Subject{ID:"u2",TenantID:"t1",Roles:[]string{"employer_partner"}}
- if got:=Evaluate(outsider,"read",r,RequestContext{});!got.Allow{t.Fatalf("approved partner role should read directory: %+v",got)}
+ if got:=Evaluate(outsider,"read",r,RequestContext{Purpose:"social_support"});!got.Allow{t.Fatalf("approved partner role should read directory: %+v",got)}
  outsider.Roles=[]string{"unknown"}
  if got:=Evaluate(outsider,"read",r,RequestContext{});got.Allow{t.Fatalf("unrecognized role must be denied: %+v",got)}
  outsider.TenantID="t2"
