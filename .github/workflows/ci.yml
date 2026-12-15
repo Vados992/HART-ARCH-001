@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   backend:
@@ -49,6 +49,17 @@ jobs:
           CREATE ROLE hart_runtime LOGIN PASSWORD 'hart-ci-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
           GRANT CONNECT ON DATABASE hart TO hart_runtime;
           SQL
+      - name: Apply gofmt on isolated audit branch
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/')
+        run: |
+          gofmt -w ./cmd ./internal
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add ./cmd ./internal
+            git commit -m "chore: apply gofmt to Go sources"
+            git push
+          fi
       - name: Check formatting
         run: |
           files="$(gofmt -l ./cmd ./internal)"
