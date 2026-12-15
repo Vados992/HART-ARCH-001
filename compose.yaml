@@ -4,9 +4,9 @@ services:
     environment:
       POSTGRES_DB: hart
       POSTGRES_USER: hart_migrator
-      POSTGRES_PASSWORD: change-me-local-only
-      HART_RUNTIME_PASSWORD: change-me-runtime-local-only
-      HART_ANALYTICS_PASSWORD: change-me-analytics-local-only
+      POSTGRES_PASSWORD: ${HART_MIGRATOR_PASSWORD:?Set HART_MIGRATOR_PASSWORD in .env}
+      HART_RUNTIME_PASSWORD: ${HART_RUNTIME_PASSWORD:?Set HART_RUNTIME_PASSWORD in .env}
+      HART_ANALYTICS_PASSWORD: ${HART_ANALYTICS_PASSWORD:?Set HART_ANALYTICS_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hart_migrator -d hart"]
       interval: 5s
@@ -21,8 +21,9 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgres://hart_runtime:change-me-runtime-local-only@postgres:5432/hart?sslmode=disable
-      MIGRATIONS_DATABASE_URL: postgres://hart_migrator:change-me-local-only@postgres:5432/hart?sslmode=disable
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://hart_runtime:${HART_RUNTIME_PASSWORD:?Set HART_RUNTIME_PASSWORD in .env}@postgres:5432/hart?sslmode=disable
+      MIGRATIONS_DATABASE_URL: postgres://hart_migrator:${HART_MIGRATOR_PASSWORD:?Set HART_MIGRATOR_PASSWORD in .env}@postgres:5432/hart?sslmode=disable
       PORT: "8080"
     depends_on:
       postgres:
