@@ -26,12 +26,12 @@ The integration tests are skipped when these variables are absent. A plain `go t
 ## Local Docker Compose
 
 1. Copy the example environment file: `cp .env.example .env`.
-2. Replace all local-only database passwords in `.env` and `compose.yaml` with unique development-only values that match.
+2. Replace the three password placeholders in `.env` with unique random development-only values. Compose reads these values from `.env`; do not edit `compose.yaml` to insert secrets.
 3. Start PostgreSQL and API: `docker compose up --build`.
 4. Check `curl -fsS http://localhost:8080/healthz` and `curl -fsS http://localhost:8080/readyz`.
 5. Protected endpoints remain unavailable until a valid RFC 7662 introspection service and server-side identity mapping are configured.
 
-The Compose file starts the API and PostgreSQL only. The web client is a separate Vite application and is not included in this Compose stack.
+The Compose file builds and starts the non-root API container and PostgreSQL only. The web client is a separate Vite application and is not included in this Compose stack. Its current `package.json` still uses `latest` for several dependencies and the repository does not yet contain a lockfile; therefore frontend dependency resolution is not yet reproducible. Do not treat the frontend build as release-reproducible until exact dependency versions and a committed lockfile are in place, and CI uses `npm ci`.
 
 ## Backup and restore verification
 
@@ -57,7 +57,7 @@ The HART CI workflow runs Go formatting checks, vet, race-enabled unit tests, Po
 
 CI success is evidence for the tested commit and tested environment only. It is not a penetration test, legal/privacy assessment, clinical safety review, external audit, or production-readiness approval.
 
-## Remaining production controls
+## Local frontend (development only)\n\nFrom `web/`, install dependencies and start the Vite server only after configuring the `VITE_OIDC_*` variables in the root `.env` or the frontend environment file. The current dependency manifest is not lockfile-pinned, so this is a development convenience, not a reproducible release build.\n\n## Remaining production controls
 
 - External independent penetration test and threat-model review.
 - End-to-end authorization review of every endpoint, role, purpose, assignment, and RLS policy.
