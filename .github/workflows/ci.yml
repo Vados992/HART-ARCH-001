@@ -66,6 +66,8 @@ jobs:
           go build ./cmd/hart-api
           go build ./cmd/hart-migrate
           go build ./cmd/hart-analytics
+      - name: Build non-root API container
+        run: docker build --tag hart-api:ci .
 
   backup-restore:
     runs-on: ubuntu-latest
