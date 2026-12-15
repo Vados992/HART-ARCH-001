@@ -50,7 +50,13 @@ jobs:
           GRANT CONNECT ON DATABASE hart TO hart_runtime;
           SQL
       - name: Check formatting
-        run: test -z "$(gofmt -l ./cmd ./internal)"
+        run: |
+          files="$(gofmt -l ./cmd ./internal)"
+          if [ -n "$files" ]; then
+            echo "Files requiring gofmt:"
+            printf '%s\\n' "$files"
+            exit 1
+          fi
       - name: Static analysis
         run: go vet ./...
       - name: Unit and PostgreSQL integration tests
