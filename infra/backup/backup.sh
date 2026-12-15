@@ -13,14 +13,17 @@ mkdir -p "$BACKUP_DIR"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 base="$BACKUP_DIR/hart-$stamp"
 tmp_dump="$(mktemp "$BACKUP_DIR/.hart-$stamp.XXXXXX.tmp")"
-tmp_sum="$tmp_dump.sha256"
+tmp_sum="$(mktemp "$BACKUP_DIR/.hart-$stamp.XXXXXX.sha256.tmp")"
 trap 'rm -f "$tmp_dump" "$tmp_sum"' EXIT
 
 pg_dump --format=custom --no-owner --no-acl --file="$tmp_dump" "$DATABASE_URL"
 pg_restore --list "$tmp_dump" >/dev/null
-sha256sum "$tmp_dump" > "$tmp_sum"
 
 mv "$tmp_dump" "$base.dump"
+(
+  cd "$BACKUP_DIR"
+  sha256sum "$(basename "$base.dump")" > "$tmp_sum"
+)
 mv "$tmp_sum" "$base.dump.sha256"
 trap - EXIT
 
