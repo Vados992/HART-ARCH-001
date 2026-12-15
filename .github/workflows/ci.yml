@@ -99,6 +99,10 @@ jobs:
           PGPASSWORD: hart-ci-migrator
         run: |
           createdb --host=localhost --username=hart_migrator hart_restore
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE hart_runtime LOGIN PASSWORD 'hart-ci-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE hart_analytics LOGIN PASSWORD 'hart-ci-analytics' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE hart TO hart_runtime, hart_analytics"
+          go mod tidy
           go run ./cmd/hart-migrate
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE backup_probe (id integer PRIMARY KEY, payload text NOT NULL);
