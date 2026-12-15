@@ -216,7 +216,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T){
  var matter legalMatter
  if err:=json.Unmarshal(legalCreated.Body.Bytes(),&matter);err!=nil{t.Fatal(err)}
  if matter.MatterCode!="benefits_appeal"||matter.Status!="submitted"{t.Fatalf("unexpected legal matter: %+v",matter)}
- assignmentBody:="{\\"user_id\\":\\""+advisorUser+"\\"}"
+ assignmentBody:="{\"user_id\":\""+advisorUser+"\"}"
  coordinatorAssignment:=call(http.MethodPost,"/v1/legal/matters/"+matter.ID+"/assign","fixture-coord",assignmentBody)
  if coordinatorAssignment.Code!=http.StatusOK{t.Fatalf("coordinator legal assignment failed: %d %s",coordinatorAssignment.Code,coordinatorAssignment.Body.String())}
  advisorQueue:=call(http.MethodGet,"/v1/legal/assigned","fixture-law","")
