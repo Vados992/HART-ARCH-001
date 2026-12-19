@@ -1,0 +1,376 @@
+openapi: 3.0.3
+info:
+  title: HART pilot case API
+  version: 1.1.0
+security:
+- bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+paths:
+  /v1/cases:
+    get:
+      summary: Visible case queue
+      responses:
+        '200':
+          description: Cases ordered by latest change
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+    post:
+      summary: Create or replay an intake
+      responses:
+        '201':
+          description: New case with id and case_id
+        '200':
+          description: Replay with the same case_id
+        '409':
+          description: Key already bound to different content
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title:
+                  type: string
+                  minLength: 3
+                  maxLength: 180
+                description:
+                  type: string
+                  maxLength: 5000
+                summary:
+                  type: string
+                  minLength: 3
+                  maxLength: 180
+                preferred_contact:
+                  type: string
+                  enum:
+                  - IN_APP
+                category:
+                  type: string
+                  enum:
+                  - social
+                  - legal
+                  - recovery
+                  - employment
+                  - navigation
+                  - other
+                  - SOCIAL_SUPPORT
+              required:
+              - category
+              oneOf:
+              - required:
+                - title
+              - required:
+                - summary
+            example:
+              category: SOCIAL_SUPPORT
+              summary: Потрібна консультація щодо соціальних послуг
+              preferred_contact: IN_APP
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+  /v1/cases/{id}:
+    get:
+      summary: Case details and recent history
+      responses:
+        '200':
+          description: Case and events
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/cases/{id}/assign:
+    post:
+      summary: Assign or replace the responsible person
+      responses:
+        '200':
+          description: Assignment recorded
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                relationship:
+                  type: string
+                  enum:
+                  - case_management
+                  - social_support
+                  - legal_assistance
+                  - employment_support
+              required:
+              - user_id
+              - relationship
+            example:
+              user_id: a7619e48-c985-4058-9493-569efbaca041
+              relationship: case_management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/cases/{id}/status:
+    patch:
+      summary: Apply a role and state dependent transition
+      responses:
+        '200':
+          description: Updated case
+        '409':
+          description: BUSINESS_RULE_VIOLATION
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - review
+                  - in_progress
+                  - waiting
+                  - resolved
+                  - closed
+                priority:
+                  type: string
+                  enum:
+                  - P1
+                  - P2
+                  - P3
+                  - P4
+                follow_up_at:
+                  type: string
+                  format: date-time
+                outcome:
+                  type: string
+                  enum:
+                  - achieved
+                  - partial
+                  - not_achieved
+                result_note:
+                  type: string
+                  maxLength: 1000
+                reason:
+                  type: string
+                  enum:
+                  - appeal
+                  - partner_declined
+              required:
+              - status
+            example:
+              status: resolved
+              outcome: achieved
+              result_note: Service provided
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/notifications:
+    get:
+      summary: List scoped in-app notifications
+      responses:
+        '200':
+          description: Events in reverse order
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      parameters:
+      - name: before
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+  /v1/cases/{id}/documents:
+    get:
+      summary: List general case attachments with MFA
+      responses:
+        '200':
+          description: Document metadata
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Attach a scanned nonclinical document with MFA
+      responses:
+        '201':
+          description: Stored document identifier
+        '422':
+          description: File blocked
+        '503':
+          description: Key or scanner unavailable
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+              maxLength: 5242880
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+              maxLength: 5242880
+          image/png:
+            schema:
+              type: string
+              format: binary
+              maxLength: 5242880
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/documents/{id}:
+    get:
+      summary: Download authorized attachment with MFA
+      responses:
+        '200':
+          description: File
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Request rejected or service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid

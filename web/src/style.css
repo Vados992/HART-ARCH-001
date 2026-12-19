@@ -1,0 +1,48 @@
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17212b;background:#f3f6f8;font-synthesis:none;text-rendering:optimizeLegibility}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px}
+button,input,select,textarea{font:inherit}
+button{border:0;border-radius:10px;padding:10px 15px;background:#173f55;color:#fff;font-weight:650;cursor:pointer}
+button:hover{background:#245d78}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.secondary{background:#e8eef2;color:#234052;border:1px solid #d5e0e7}
+button.secondary:hover{background:#dce7ed}
+.shell{max-width:1180px;margin:0 auto;padding:24px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:10px 0 24px;border-bottom:1px solid #dce4e9}
+.topbar>div:first-child{display:flex;align-items:center;gap:18px}
+.brand{font-size:23px;letter-spacing:-1px;color:#163e54}.brand span{color:#4b9b8c;font-size:12px;margin-left:4px;letter-spacing:1px}
+.topbar small,.account span{color:#637481;font-size:13px}
+.account{display:flex;align-items:center;gap:14px}
+.hero{margin:48px 0;padding:52px;border-radius:22px;background:linear-gradient(130deg,#143e54,#1d6572);color:white}
+.hero.compact{margin:24px 0;padding:30px 34px}
+.hero small{font-size:11px;letter-spacing:1.5px;color:#b8d7d9;font-weight:750}
+.hero h1{max-width:760px;margin:14px 0;font-size:clamp(28px,5vw,46px);line-height:1.08;letter-spacing:-1.6px}
+.hero p{max-width:720px;color:#d4e5e9;line-height:1.65}
+.primary{margin-top:16px;background:#d8f0e9;color:#164b4b;padding:13px 20px}
+.primary:hover{background:#c5e7dd}
+.panel{background:white;border:1px solid #e0e7eb;border-radius:16px;padding:22px;margin:18px 0;box-shadow:0 4px 16px #173f5508}
+.panel h2{margin:0 0 18px;font-size:20px;letter-spacing:-.4px}
+.panel p{color:#536471;line-height:1.5}
+.inline-form,.form-grid,.assign-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.form-grid{display:grid;grid-template-columns:1fr 220px;align-items:stretch}
+.form-grid textarea{grid-column:1/-1;min-height:84px}
+input,select,textarea{min-width:0;border:1px solid #ced9df;border-radius:9px;padding:10px 12px;background:#fff;color:#20303a}
+input:focus,select:focus,textarea:focus{outline:2px solid #9cc9c5;outline-offset:1px}
+.inline-form input{flex:1 1 240px}.inline-form select{min-width:160px}
+.assign-form input{flex:1 1 220px}.assign-form select{min-width:190px}
+.records{display:grid;gap:10px;margin-top:16px}
+.record{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px;border:1px solid #e4eaee;border-radius:12px;background:#fbfcfd}
+.record b{font-size:14px}.record p{margin:5px 0;color:#657582;font-size:13px}.record small{color:#8a98a2;font-size:11px;overflow-wrap:anywhere}
+.record-actions{display:flex;gap:8px;align-items:center}
+.record select{max-width:190px}
+.error,.notice{padding:12px 15px;border-radius:10px}.error{background:#fff0ee;color:#a33b2d}.notice{background:#eaf7f1;color:#24674c}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f8fa;border-radius:10px;padding:14px;font-size:12px;color:#314553}
+footer{padding:24px 0;color:#84919a;font-size:12px;line-height:1.6}
+.loading{padding:90px 0;text-align:center;color:#637481}
+@media(max-width:720px){.shell{padding:14px}.topbar{align-items:flex-start}.topbar>div:first-child{align-items:flex-start;flex-direction:column;gap:5px}.account{align-items:flex-end;flex-direction:column}.hero{padding:30px 22px;margin:24px 0}.hero.compact{padding:24px 20px}.panel{padding:17px}.form-grid{grid-template-columns:1fr}.form-grid textarea{grid-column:auto}.record{align-items:flex-start}.record-actions{width:100%}.record select{max-width:none;width:100%}}
+
+.consent{margin:14px 0;padding:14px;border:1px solid #dce7e5;border-radius:12px;background:#f6faf9}
+.consent p{margin:0 0 8px;color:#344b53}
+.consent small{display:block;color:#6b7b82;margin-bottom:12px;line-height:1.5}
+.consent label{display:flex;align-items:flex-start;gap:9px;color:#31434c;font-size:13px}
+.consent input{min-width:auto;margin-top:2px}
