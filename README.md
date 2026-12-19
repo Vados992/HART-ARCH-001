@@ -75,3 +75,5 @@ Diia, ЄДРВВ, ЕСОЗ and НСЗУ are NOT connected by default. This repos
 
 ## Production gate
 Not approved for production or clinical use. Before real data: legal review/DPIA, provider-specific adapters, full ABAC/RLS, MFA, managed KMS/secrets, independent penetration test, immutable external audit, retention policy, incident response, backup/restore drills and operational validation. Use synthetic data only in development.
+
+[Public institution dataset and test results](docs/PUBLIC_DIRECTORY_TEST.md) · [Operational controls](docs/OPERATIONS.md) · [Connector onboarding](docs/CONNECTOR_ONBOARDING.md)

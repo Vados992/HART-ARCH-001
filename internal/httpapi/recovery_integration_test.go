@@ -643,9 +643,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := delistTx.Exec(ctx, `UPDATE partners.organizations SET verified_at=NULL WHERE id=$1::uuid`, partnerID); err != nil {
+	// Retire both synthetic organizations before the public directory sample.
+	if tag, err := delistTx.Exec(ctx, `UPDATE partners.organizations SET verified_at=NULL WHERE id IN ($1::uuid,$2::uuid)`, partnerID, organizationID); err != nil || tag.RowsAffected() != 2 {
 		_ = delistTx.Rollback(ctx)
-		t.Fatal(err)
+		t.Fatalf("delist synthetic partners: %v, updated %d", err, tag.RowsAffected())
 	}
 	if err := delistTx.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -659,4 +660,10 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 		t.Fatalf("repeated partner referral withdrawal should fail: %d %s", referralWithdrawnAgain.Code, referralWithdrawnAgain.Body.String())
 	}
 
+	t.Run("PublicUkrainianDirectory", func(t *testing.T) {
+		checkPublicDirectory(t, ctx, runtime, authz.VerifiedContext{
+			SubjectID: verifierUser, TenantID: a.tenant, ExternalSubject: verifierSubject,
+			Purpose: "administration", RequestID: uuid.NewString(),
+		}, call)
+	})
 }
