@@ -1,3 +1,5 @@
+export type Notice = {cursor:string; case_id:string; event:string; at:string};
+export type Attachment = {id:string;media_type:string;size_bytes:number;created_at:string};
 export type Me = { subject: string; user_id: string; tenant_id: string; roles: string[]; scopes: string[] };
 export type Profile = { id: string; display_name: string; preferred_language: string; [key: string]: unknown };
 export type CaseChange = { priority?:string; follow_up_at?:string; outcome?:string; result_note?:string; reason?:string };
@@ -18,7 +20,7 @@ const base = (import.meta.env.VITE_HART_API_URL as string | undefined)?.replace(
 export async function apiRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   if (!base) throw new Error("HART API URL is not configured");
   const response = await fetch(`${base}${path}`, {
-    ...init,
+    ...init, cache:"no-store", redirect:"error",
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
@@ -43,6 +45,20 @@ export const hartApi = {
   updateProfile: (token: string, input: { display_name: string; preferred_language: string }) =>
     apiRequest<Profile>("/v1/profile", token, json("PUT", input)),
 
+  notifications:(token:string)=>items<Notice>("/v1/notifications",token),
+  documents:(token:string,id:string)=>items<Attachment>(`/v1/cases/${id}/documents`,token),
+  upload:(token:string,id:string,file:File)=>apiRequest<{id:string}>(`/v1/cases/${id}/documents`,token,{method:"POST",headers:{"Content-Type":file.type},body:file}),
+  download:async(token:string,doc:Attachment)=>{
+    if(!base) throw new Error("HART API URL is not configured");
+    const res=await fetch(`${base}/v1/documents/${doc.id}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store",redirect:"error"});
+    if(!res.ok)throw new Error("Документ недоступний");
+    const url=URL.createObjectURL(await res.blob());
+    const a=document.createElement("a");
+    a.href=url;
+    a.download=doc.id+({"application/pdf":".pdf","image/jpeg":".jpg","image/png":".png"}[doc.media_type]||".bin");
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  },
   history: (token:string,id:string) => apiRequest<{events:Array<{reason:string;at:string}>}>(`/v1/cases/${id}`,token),
   cases: (token: string) => items<SupportCase>("/v1/cases", token),
   createCase: (token: string, key: string, input: { title: string; description: string; category: string }) =>
@@ -69,7 +85,7 @@ export const hartApi = {
   updateLegalMatter: (token: string, id: string, status: string) => apiRequest<LegalMatter>(`/v1/legal/matters/${id}`, token, json("PATCH", { status })),
   assignedLegalMatters: (token: string) => items<LegalMatter>("/v1/legal/assigned", token),
   legalAssignmentQueue: (token: string) => items<LegalMatter>("/v1/legal/assignment-queue", token),
-  assignLegalMatter: (token: string, id: string, user_id: string) => apiRequest<{ matter_id: string; user_id: string }>(`/v1/legal/matters/${id}/assign`, token, json("POST", { user_id })),
+  assignLegalMatter: (token: string, id: string, user_id: string) => apiRequest<{ id:string; assigned_to:string; status:string }>(`/v1/legal/matters/${id}/assign`, token, json("POST", { user_id })),
 
   employmentOpportunities: (token: string) => items<EmploymentOpportunity>("/v1/employment/opportunities", token),
   employmentConsent: (token: string) => apiRequest<Consent>("/v1/employment/consent", token),

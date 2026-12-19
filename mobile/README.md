@@ -27,7 +27,7 @@ Register the hart:// redirect URI with the identity provider. The provider must 
 ## Run
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npx expo start
 ```

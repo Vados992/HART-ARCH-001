@@ -1,15 +1,13 @@
-# Implementation status — feature/hart-platform-completion
+# HART implementation status
 
-## Implemented slices — CI status pending for current HEAD
-
-The following engineering slices are present in this branch. Their current commit has not yet completed CI; the earlier CI run exposed a Go compile error in the legal workflow, which has since been corrected, and the secret-scan job reported two findings whose file locations are being surfaced by the updated redacted report. Do not treat any item below as CI-verified until the current run is green.
+See [pilot operating notes](PILOT_CORE.md) for the current contract and prerequisites.
 
 - **Identity middleware:** protected HTTP routes validate opaque OAuth 2.0 access tokens through RFC 7662 introspection, reject inactive/expired tokens, optionally validate issuer/audience, and resolve the IdP subject through a trusted, pre-provisioned authz.identities mapping. Tenant, internal user ID, roles, purpose and step-up are never accepted from client request data.
 - **Request-scoped database access:** registered protected routes start a transaction with transaction-local user, tenant, external subject, purpose, server-derived operation action, request ID and step-up settings. Handlers receive the transaction through request context. Responses are buffered until transaction commit.
 - **ABAC:** deny-by-default ABAC checks are invoked by the currently registered protected handlers. Case-list results are checked row by row after database RLS filtering. Clinical and psychological routes are deliberately not exposed.
 - **PostgreSQL RLS:** CI provisions PostgreSQL 16 and a non-superuser runtime role without BYPASSRLS or protected-table ownership. Integration tests cover migration idempotency, cross-tenant row isolation, spoofed-tenant inserts, unassigned coordinator denial, transaction-local context reset on a reused connection, tenant-scoped audit writes, OIDC middleware and tenant-scoped recovery workflow behavior.
 - **HART-PROFILE:** authenticated self-service profile read/update endpoints with tenant RLS and input validation.
-- **HART-CASE:** authenticated support request list/create, coordinator assignment/reassignment, assigned-staff queue visibility and controlled status transitions. Assignment requires an active same-tenant staff identity with a relationship-specific role; both case and veteran assignment records are updated under RLS. Escalation, SLA, notifications, appeals and full closure operations remain incomplete.
+- **HART-CASE:** authenticated support request list/create, coordinator assignment/reassignment, assigned-staff queue visibility and controlled status transitions. Assignment requires an active same-tenant staff identity with a relationship-specific role; both case and veteran assignment records are updated under RLS. E0–E3 in-app alerts, review, assignment, confirmation and appeal transitions are implemented. External notifications and cross-module closure checks remain outstanding.
 - **HART-RECOVERY:** veteran recovery plan list/create/status transitions plus assigned coordinator queue and review transitions. Goals are restricted to a controlled non-clinical code set; RLS separates self_access from case_management, requires an active assignment and database triggers enforce role-specific transitions.
 - **HART-SOCIAL:** veteran self-service application list/create/withdraw plus assigned social-worker queue and review transitions. RLS separates self_access from social_support purpose, checks active veteran assignments, and database triggers enforce status transitions. Evidence/document handling, notifications, approval criteria and closure workflows remain incomplete.
 - **HART-WORK:** authenticated tenant-scoped opportunity directory plus veteran-owned, consent-versioned internal employment application create/list/withdraw. Applications remain inside HART and are not sent to employers. The consent wording is a technical placeholder pending legal review. A restricted opportunity_publisher role can publish opportunities under RLS; there is no public publisher API. Employer review, candidate matching, notifications and external delivery remain incomplete.
@@ -25,23 +23,13 @@ The following engineering slices are present in this branch. Their current commi
 
 - GET /v1/me
 - GET /v1/profile
-- PUT /v1/profile
-- GET /v1/cases
-- POST /v1/cases
-- POST /v1/cases/{id}/assign
-- PATCH /v1/cases/{id}/status
 - GET /v1/recovery/plans
-- POST /v1/recovery/plans
 - GET /v1/recovery/assigned
 - PATCH /v1/recovery/assigned/{id}/status
-- PATCH /v1/recovery/plans/{id}
-- GET /v1/analytics/summary
-- GET /v1/ai/navigation
-- GET /v1/employment/opportunities
-- GET /v1/employment/consent
-- GET /v1/employment/applications
-- POST /v1/employment/applications
-- PATCH /v1/employment/applications/{id}
+- POST /v1/recovery/plans
+- GET /v1/social/applications
+- GET /v1/social/assigned
+- PATCH /v1/social/assigned/{id}/status
 - GET /v1/partners/referral-consent
 - GET /v1/partners/organizations
 - GET /v1/partners/referrals
@@ -53,7 +41,27 @@ The following engineering slices are present in this branch. Their current commi
 - GET /v1/legal/assignment-queue
 - POST /v1/legal/matters/{id}/assign
 - PATCH /v1/legal/matters/{id}
+- POST /v1/social/applications
+- PATCH /v1/social/applications/{id}
+- PATCH /v1/recovery/plans/{id}
+- PUT /v1/profile
+- GET /v1/cases/{id}
+- POST /v1/cases/{id}/documents
+- GET /v1/cases/{id}/documents
+- GET /v1/documents/{id}
+- GET /v1/notifications
+- GET /v1/cases
+- POST /v1/cases
+- POST /v1/cases/{id}/assign
+- PATCH /v1/cases/{id}/status
 - GET /v1/connectors/status
+- GET /v1/analytics/summary
+- GET /v1/ai/navigation
+- GET /v1/employment/opportunities
+- GET /v1/employment/consent
+- GET /v1/employment/applications
+- POST /v1/employment/applications
+- PATCH /v1/employment/applications/{id}
 
 All data-bearing endpoints above use verified middleware and scoped request transactions. The static referral-consent text endpoint contains no user data. /healthz and /readyz are operational health endpoints.
 
@@ -65,7 +73,7 @@ All data-bearing endpoints above use verified middleware and scoped request tran
 - **HART-LEGAL:** structured intake, veteran list/withdrawal, and assigned-adviser review/status transitions are implemented. Trusted assignment provisioning, evidence/document handling, notifications, legal review templates, closure/appeal workflow and external legal-provider referrals remain incomplete.
 - **HART-WORK:** opportunity discovery is implemented as a read-only directory. Employer onboarding, candidate profiles, applications, consent, matching and outcome workflows remain outstanding.
 - **HART-PARTNERS:** verified directory and veteran-initiated internal referral lifecycle are implemented. A trusted partner_verifier database role can create unverified registry entries and mark them verified under RLS; no public onboarding/verification API exists. Agreements, partner-side referral queue, external data transfer and partner portal remain outstanding.
-- **HART-CASE:** coordinator queue, assignment/reassignment and core status transitions are implemented. Escalation, SLA timers, notifications, closure/appeal workflows and coordinator workload balancing remain outstanding.
+- **HART-CASE:** coordinator queue, assignment/reassignment and core status transitions are implemented. E0–E3 in-app alerts, review, assignment, confirmation and appeal transitions are implemented. External notifications and cross-module closure checks remain outstanding.
 - **HART-RECOVERY:** initial self-service lifecycle exists; coordinator collaboration, milestones, referrals, outcome evidence and cross-module orchestration remain outstanding.
 - **HART-ANALYTICS:** current pipeline is a first slice only. Additional module feeds, dashboards, data-quality monitoring, disclosure review, differential privacy, export controls and retention automation remain outstanding.
 - **HART-AI:** no model-backed AI inference service is deployed. Model selection, approved hosting, prompt/data minimization, retrieval citations, evaluation, monitoring, human review and model-risk governance remain outstanding.
@@ -77,4 +85,4 @@ All data-bearing endpoints above use verified middleware and scoped request tran
 
 This branch is an incremental engineering build, not a complete or production-approved national platform. CI tests use synthetic records and a local PostgreSQL 16 service; they do not prove readiness against a managed production database. Do not process real veteran, medical or psychological records until legal, security, clinical governance, integration and operational gates have been independently completed.
 
-The identity mapping lookup is a pre-transaction bootstrap lookup against the trusted identity directory; after it resolves the internal subject and tenant, protected domain queries run only inside the request-scoped transaction. Step-up is currently always false because no approved IdP assurance claim has been configured. Sensitive clinical and psychological API routes remain unavailable.
+The identity mapping lookup is a pre-transaction bootstrap lookup against the trusted identity directory; after it resolves the internal subject and tenant, protected domain queries run only inside the request-scoped transaction. Staging and production require an explicit MFA assertion. Provider assurance and fresh step-up verification remain outstanding. Sensitive clinical and psychological API routes remain unavailable.

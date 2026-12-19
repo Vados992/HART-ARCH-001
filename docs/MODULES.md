@@ -10,7 +10,7 @@
 | HART-SOCIAL | Social | Benefits navigation and service applications | Veteran create/list/withdraw plus assigned social-worker queue and review transitions; evidence/notifications/closure incomplete |
 | HART-LEGAL | Legal | Legal matters, assignments and case notes | Controlled-code intake, coordinator assignment and assigned-advisor status workflow; evidence and encrypted notes incomplete |
 | HART-WORK | Employment | Opportunities, applications and employment support | Active opportunity directory plus veteran-owned internal application create/list/withdraw; publisher role and employer workflows remain incomplete |
-| HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Tenant-scoped request list/create, coordinator assignment/reassignment and assigned-staff status transitions; SLA/escalation incomplete |
+| HART-CASE | Case management | Coordinator assignments, status, service requests and escalation | Tenant-scoped request list/create, coordinator assignment/reassignment and assigned-staff status transitions; SLA worker, in-app escalations, history, confirmation, appeals and encrypted general attachments implemented. External delivery pending |
 | HART-PARTNERS | Partner network | Verified organizations and consent-based referrals | Verified directory plus veteran-owned internal referral create/list/withdraw; external partner delivery remains disabled |
 | HART-AI | Assisted navigation | OCR and service navigation; no diagnosis or autonomous decisions | Deterministic verified-directory retrieval only; no generative model service |
 | HART-ANALYTICS | Analytics | Aggregated minimized metrics only | Initial tenant-scoped cohort-suppressed support-case aggregates and summary API |

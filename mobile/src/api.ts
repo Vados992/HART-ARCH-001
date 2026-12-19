@@ -114,6 +114,7 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 export const hartApi = {
   saveProfile: (token:string, display_name:string) => request("/v1/profile",token,{method:"PUT",body:JSON.stringify({display_name,preferred_language:"uk"})}),
   me: (token: string) => request<Me>("/v1/me", token),
+  notifications: async(token:string)=>(await request<{items:{cursor:string;event:string;case_id:string;at:string}[]}>("/v1/notifications",token)).items,
   cases: async (token: string) => (await request<{ items: SupportCase[] }>("/v1/cases", token)).items,
   createCase: (token: string, key: string, input: { title: string; description: string; category: string }) =>
     request<SupportCase>("/v1/cases", token, {method: "POST",headers: {"Idempotency-Key": key},body:JSON.stringify(input)}),
@@ -146,7 +147,7 @@ export const hartApi = {
   assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
   legalAssignmentQueue: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assignment-queue", token)).items,
   assignLegalMatter: (token: string, id: string, userID: string) =>
-    request<{ matter_id: string; user_id: string }>(`/v1/legal/matters/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
+    request<{id:string;assigned_to:string;status:string}>(`/v1/legal/matters/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
   createLegalMatter: (token: string, matterCode: string) =>
     request<LegalMatter>("/v1/legal/matters", token, { method: "POST", body: JSON.stringify({ matter_code: matterCode }) }),
   updateLegalMatterStatus: (token: string, id: string, status: string) =>

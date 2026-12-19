@@ -76,6 +76,11 @@ func TestVerifiedIdentityMiddlewareUsesScopedTransaction(t *testing.T) {
 	verifier := auth.NewIntrospector(config.Config{IntrospectionURL: provider.URL, OAuthClientID: "hart-test-client", OAuthClientSecret: "hart-test-secret"}, provider.Client())
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	handler := New(runtime, verifier, connectors.Registry{}, logger, "")
+	ready := httptest.NewRecorder()
+	handler.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if ready.Code != http.StatusOK {
+		t.Fatalf("readiness with migrated database and runtime role: %d %s", ready.Code, ready.Body.String())
+	}
 	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
 	req.Header.Set("Authorization", "Bearer test-access-token")
 	req.Header.Set("X-Request-ID", "middleware-request-"+uuid.NewString())

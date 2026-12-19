@@ -22,6 +22,7 @@ import (
 )
 
 type requestPrincipal struct {
+	MFA       bool
 	Subject   string
 	UserID    string
 	TenantID  string
@@ -69,6 +70,9 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 	m.Handle("PATCH /v1/recovery/plans/{id}", s.protect("self_access", http.HandlerFunc(s.updateRecoveryPlanStatus)))
 	m.Handle("PUT /v1/profile", s.protect("self_access", http.HandlerFunc(s.updateProfile)))
 	m.Handle("GET /v1/cases/{id}", s.protect("case_management", http.HandlerFunc(s.caseDetails)))
+	m.Handle("POST /v1/cases/{id}/documents", s.protect("case_management", http.HandlerFunc(s.attach)))
+	m.Handle("GET /v1/cases/{id}/documents", s.protect("case_management", http.HandlerFunc(s.documents)))
+	m.Handle("GET /v1/documents/{id}", s.protect("case_management", http.HandlerFunc(s.download)))
 	m.Handle("GET /v1/notifications", s.protect("case_management", http.HandlerFunc(s.notifications)))
 	m.Handle("GET /v1/cases", s.protect("case_management", http.HandlerFunc(s.listCases)))
 	m.Handle("POST /v1/cases", s.protect("case_management", http.HandlerFunc(s.createCase)))
@@ -210,7 +214,7 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 			writeError(w, 403, "interactive_role_required")
 			return
 		}
-		principal := requestPrincipal{Subject: p.Subject, UserID: userID, TenantID: tenantID, RequestID: requestID, Scopes: p.Scopes, Roles: roles}
+		principal := requestPrincipal{MFA: p.MFA, Subject: p.Subject, UserID: userID, TenantID: tenantID, RequestID: requestID, Scopes: p.Scopes, Roles: roles}
 		ctx := context.WithValue(r.Context(), principalKey{}, principal)
 		ctx = context.WithValue(ctx, transactionKey{}, tx)
 		recorder := newBufferedResponse()
@@ -219,6 +223,22 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		if recorder.status >= 400 {
 			_ = tx.Rollback(context.Background())
 			committed = true
+			if recorder.status == 403 || recorder.status == 404 || recorder.status == 422 {
+				// Roll back the failed application transaction before appending a denial.
+				// Avoid holding two pool slots, and never capture the body or token.
+				denied, err := authz.BeginScopedTx(r.Context(), s.db, verified)
+				if err == nil {
+					err = s.audit(r.Context(), denied, principal, "denied", r.Pattern, "", requestID)
+					if err == nil {
+						err = denied.Commit(r.Context())
+					} else {
+						_ = denied.Rollback(context.Background())
+					}
+				}
+				if err != nil {
+					s.logger.Error("denial audit failed", "route", r.Pattern)
+				}
+			}
 			flushBuffered(w, recorder)
 			return
 		}
@@ -248,6 +268,8 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
  AND has_table_privilege('public.support_cases','SELECT')
  AND has_column_privilege('public.support_cases','status','UPDATE')
  AND has_table_privilege('public.case_events','SELECT')
+ AND has_table_privilege('public.case_documents','SELECT')
+ AND has_table_privilege('public.case_documents','INSERT')
  AND has_table_privilege('public.audit_events','INSERT')
  AND NOT has_table_privilege('public.audit_events','SELECT,UPDATE,DELETE')
  AND to_regprocedure('authz.deadline_worker()') IS NOT NULL

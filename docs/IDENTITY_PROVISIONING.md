@@ -37,7 +37,7 @@ The partner_verifier role is separate from admin. It may create unverified partn
 
 ## Important limits
 
-The current introspection contract does not establish a verified MFA/step-up claim. The middleware therefore always sets step-up to false. Sensitive clinical and psychological routes must remain unavailable until an approved provider-specific assurance claim is implemented and independently tested.
+Staging and production require an active token with a trusted issuer, audience, expiry and an `amr` array containing `mfa`. File access requires this assertion in every environment. Confirm the provider's assurance semantics and session age independently. Fresh interactive step-up is still pending. Clinical and psychological routes remain unavailable.
 
 Legacy case records with a null `tenant_id` become invisible under the new RLS policy. They require a controlled, verified tenant backfill before they can be accessed. Never infer tenant ownership from user-supplied values.
 

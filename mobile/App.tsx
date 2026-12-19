@@ -56,6 +56,7 @@ export default function App() {
   const [results,setResults]=useState<Record<string,string>>({});
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Me | null>(null);
+  const [notices,setNotices]=useState<Awaited<ReturnType<typeof hartApi.notifications>>>([]);
   const [cases, setCases] = useState<SupportCase[]>([]);
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
   const [socialApplications, setSocialApplications] = useState<SocialApplication[]>([]);
@@ -98,6 +99,7 @@ export default function App() {
       const rows = await hartApi.cases(accessToken);
       setProfile(me);
       setCases(rows);
+      setNotices(me.roles.some(role=>["veteran","coordinator","admin","social_worker","legal_advisor","employer_partner"].includes(role))?await hartApi.notifications(accessToken):[]);
       if (me.roles.includes("legal_advisor")) {
         setAssignedLegalMatters(await hartApi.assignedLegalMatters(accessToken));
       } else {
@@ -150,7 +152,8 @@ export default function App() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to load HART";
       Alert.alert("HART", message);
-      if (message === "invalid_access_token") {
+      if (["invalid_access_token","identity_not_provisioned","interactive_role_required"].includes(message)) {
+        setNotices([]);setCases([]);setPlans([]);setResults({});setProfileName("");draft.current={payload:"",key:""};
         await SecureStore.deleteItemAsync(TOKEN_KEY);
         setToken(null);
         setProfile(null);
@@ -297,7 +300,7 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setProfile(null);
-    setCases([]); setResults({});setProfileName("");draft.current={key:"",payload:""};
+    setNotices([]);setCases([]); setResults({});setProfileName("");draft.current={key:"",payload:""};
     setPlans([]);
     setSocialApplications([]);
     setAssignedSocialApplications([]);
@@ -346,10 +349,12 @@ export default function App() {
       </View>
 
       <View style={styles.card}>
+        <Text style={styles.section}>Latest updates</Text>
+        {notices.slice(0,5).map(n=><Text key={n.cursor}>{new Date(n.at).toLocaleString()} · {n.event} · {n.case_id.slice(0,8)}</Text>)}
         <Text style={styles.section}>Support requests</Text>
         {cases.length === 0 ? <Text style={styles.body}>No requests are currently visible.</Text> : cases.map(item =>
           <View key={item.id} style={styles.caseRow}>
-            <Text style={styles.caseTitle}>{item.title}</Text>
+            <Text style={styles.caseTitle}>{item.title} · {item.id.slice(0,8)}</Text>
             <Text style={styles.body}>{item.category} · {item.status}</Text>
             <Text>{item.priority} · {new Date(item.follow_up_at||item.due_at).toLocaleString()}</Text>
             {item.needs_alternative && <Text>Alternative service required</Text>}

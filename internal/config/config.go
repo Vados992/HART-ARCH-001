@@ -15,7 +15,7 @@ type Config struct {
 func Load() (Config, error) {
 	c := Config{
 		Environment: strings.ToLower(get("APP_ENV", "development")), Port: get("PORT", "8080"),
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")), MigrationDatabaseURL: strings.TrimSpace(os.Getenv("MIGRATIONS_DATABASE_URL")), CORSOrigin: get("CORS_ORIGIN", "http://localhost:3000"),
+		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")), MigrationDatabaseURL: strings.TrimSpace(os.Getenv("MIGRATIONS_DATABASE_URL")), CORSOrigin: get("CORS_ORIGIN", "http://localhost:5173"),
 		IntrospectionURL:  strings.TrimSpace(os.Getenv("OAUTH2_INTROSPECTION_URL")),
 		OAuthClientID:     strings.TrimSpace(os.Getenv("OAUTH2_CLIENT_ID")),
 		OAuthClientSecret: strings.TrimSpace(os.Getenv("OAUTH2_CLIENT_SECRET")),

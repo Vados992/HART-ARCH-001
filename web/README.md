@@ -9,7 +9,7 @@ The web client uses OpenID Connect Authorization Code + PKCE through oidc-client
 3. Set VITE_OIDC_ISSUER and VITE_OIDC_CLIENT_ID to the approved identity provider and public SPA client.
 4. Register the exact redirect and post-logout redirect URIs with the identity provider. Require Authorization Code + PKCE (S256); do not configure a client secret.
 5. Configure the API CORS allowlist for the web origin and the identity provider's SPA CORS policy.
-6. Run npm install and npm run dev.
+6. Run npm ci and npm run dev.
 
 The browser stores OIDC state and the short-lived user session in sessionStorage, not localStorage. Silent refresh is disabled; the user must sign in again when the session expires. The API remains the authorization authority. The UI never grants a role based on a client-side toggle.
 

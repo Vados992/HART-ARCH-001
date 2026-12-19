@@ -52,10 +52,11 @@ BEGIN
    AND has_column_privilege('hart_runtime','public.support_cases','status','UPDATE')
    AND has_table_privilege('hart_runtime','public.audit_events','INSERT')
    AND has_table_privilege('hart_analytics','analytics.tenant_aggregate_metrics','INSERT')
-   AND has_table_privilege('hart_runtime','public.case_events','SELECT'))
+   AND has_table_privilege('hart_runtime','public.case_events','SELECT')
+   AND has_table_privilege('hart_runtime','public.case_documents','SELECT'))
    OR has_table_privilege('hart_runtime','public.audit_events','DELETE,UPDATE,SELECT')
    OR EXISTS(SELECT FROM pg_roles WHERE rolname IN ('hart_runtime','hart_analytics') AND (rolsuper OR rolbypassrls))
-   OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity) <> 3
+   OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_documents'::regclass,'public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity) <> 4
  THEN RAISE EXCEPTION 'Invalid runtime permissions or RLS after restore'; END IF;
 END $$;
 BEGIN;

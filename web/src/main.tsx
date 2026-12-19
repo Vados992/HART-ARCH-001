@@ -3,13 +3,14 @@ import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { loadAuthenticatedUser, signIn, signOut } from "./auth";
 import {
-  hartApi, Me, Profile, SupportCase, RecoveryPlan, SocialApplication,
+  hartApi, Notice, Attachment, Me, Profile, SupportCase, RecoveryPlan, SocialApplication,
   LegalMatter, EmploymentOpportunity, EmploymentApplication,
   PartnerOrganization, PartnerReferral, Consent
 } from "./api";
 import "./style.css";
 
 type Workspace = {
+  notices:Notice[];
   profile?: Profile;
   cases: SupportCase[];
   recovery: RecoveryPlan[];
@@ -29,7 +30,7 @@ type Workspace = {
   connectors?: Record<string, unknown>;
 };
 const emptyWorkspace: Workspace = {
-  cases: [], recovery: [], assignedRecovery: [], social: [], assignedSocial: [],
+  notices:[], cases: [], recovery: [], assignedRecovery: [], social: [], assignedSocial: [],
   legal: [], assignedLegal: [], legalQueue: [], opportunities: [], employment: [],
   partners: [], referrals: []
 };
@@ -65,6 +66,8 @@ async function loadWorkspace(token: string, roles: string[]): Promise<Workspace>
     jobs.push((async () => { data.analytics = await hartApi.analyticsSummary(token); })());
   }
   if (has("admin")) jobs.push((async () => { data.connectors = await hartApi.connectorsStatus(token); })());
+  if(["veteran","coordinator","admin","social_worker","legal_advisor","employer_partner"].some(has))
+    jobs.push(hartApi.notifications(token).then(rows=>{data.notices=rows}));
   await Promise.all(jobs);
   return data;
 }
@@ -75,6 +78,7 @@ function App() {
   const [workspace,setWorkspace] = useState<Workspace>(emptyWorkspace);
   const [loading,setLoading] = useState(true);
   const draft = React.useRef({payload:"",key:""});
+  const [files,setFiles]=useState<Record<string,Attachment[]>>({});
   const [history,setHistory]=useState<Record<string,string[]>>({});
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -112,7 +116,13 @@ function App() {
   const run = async (action:()=>Promise<unknown>,success="Зміни збережено") => {
     setBusy(true);setError("");setNotice("");
     try { await action(); await refresh(); setNotice(success); }
-    catch(e){setError(e instanceof Error?e.message:"Request failed");}
+    catch(e){
+      const message=e instanceof Error?e.message:"Request failed";
+      if(/invalid_access_token|identity_not_provisioned|interactive_role_required/.test(message)){
+        setWorkspace(emptyWorkspace);setHistory({});setFiles({});setMe(null);setAccessToken("");
+      }
+      setError(message);
+    }
     finally{setBusy(false);}
   };
   const veteran=me?.roles.includes("veteran")??false;
@@ -137,6 +147,10 @@ function App() {
     </header>
     <section className="hero compact"><small>ЗАХИЩЕНИЙ РОБОЧИЙ ПРОСТІР</small><h1>{veteran?"Кабінет ветерана":coordinator?"Робоче місце координатора":socialWorker?"Робоче місце соціального працівника":legalAdvisor?"Робоче місце правового радника":admin?"Адміністративна панель":"Робочий простір HART"}</h1><p>Доступ до даних обмежується підтвердженою роллю, організацією, призначенням та метою обробки.</p></section>
     {error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}
+    {workspace.notices.length>0&&<section className="panel"><details>
+      <summary>Останні оновлення · {workspace.notices.length}</summary>
+      <ul>{workspace.notices.map(n=><li key={n.cursor}>{new Date(n.at).toLocaleString("uk-UA")} · {n.event} · <a href={"#case-"+n.case_id}>Звернення {n.case_id.slice(0,8)}</a></li>)}</ul>
+    </details></section>}
     {veteran&&<section className="panel">
       <h2>Профіль ветерана</h2>
       <p><b>{workspace.profile?.display_name||"Профіль"}</b> · Мова: {workspace.profile?.preferred_language||"не вказана"}</p>
@@ -162,7 +176,7 @@ function App() {
         <textarea name="description" placeholder="Короткий опис потреби" maxLength={5000}/>
         <button disabled={busy}>Створити звернення</button>
       </form>}
-      <div className="records">{workspace.cases.map(item=><article className="record" key={item.id}>
+      <div className="records">{workspace.cases.map(item=><article id={"case-"+item.id} className="record" key={item.id}>
         <div><b>{item.title}</b><p>{item.category} · {item.status} · {item.priority}</p>
           <small>Строк {new Date(item.follow_up_at || item.due_at).toLocaleString("uk-UA")}</small>
           {item.needs_alternative&&<p role="alert">Потрібно знайти альтернативну послугу та перепризначити справу.</p>}
@@ -171,6 +185,18 @@ function App() {
             const detail=await hartApi.history(accessToken,item.id);
             setHistory(prev=>({...prev,[item.id]:detail.events.map(ev=>new Date(ev.at).toLocaleString("uk-UA")+" · "+ev.reason)}));
           },"Історію оновлено")}>Історія</button>
+          {(item.created_by===me.subject || (coordinator&&item.assigned_to===me.subject))&&<details>
+            <summary>Документи звернення</summary>
+            <p>Лише загальні документи, без медичних, психологічних і юридичних записів. Потрібна MFA.</p>
+            {item.created_by===me.subject && !["closed","resolved"].includes(item.status) && <form onSubmit={e=>{
+              e.preventDefault();const form=e.currentTarget;const f=new FormData(form).get("attachment");
+              if(!(f instanceof File)||!f.size||f.size>5242880){setError("Оберіть файл розміром до 5 МіБ");return}
+              void run(async()=>{await hartApi.upload(accessToken,item.id,f);form.reset();const rows=await hartApi.documents(accessToken,item.id);setFiles(prev=>({...prev,[item.id]:rows}))},"Документ збережено");
+            }}><input aria-label="Документ" type="file" name="attachment" required accept="application/pdf,image/jpeg,image/png"/>
+              <button disabled={busy}>Додати файл до 5 МіБ</button></form>}
+            <button disabled={busy} onClick={()=>void run(async()=>{const rows=await hartApi.documents(accessToken,item.id);setFiles(prev=>({...prev,[item.id]:rows}))},"Список оновлено")}>Показати документи</button>
+            {files[item.id]?.map(doc=><button key={doc.id} disabled={busy} onClick={()=>void run(()=>hartApi.download(accessToken,doc),"Завантаження розпочато")}>{new Date(doc.created_at).toLocaleString("uk-UA")} · {doc.media_type} · {doc.size_bytes} Б</button>)}
+          </details>}
           {history[item.id]?.map((entry,i)=><p key={i}>{entry}</p>)}
         </div>
         <div className="record-actions">

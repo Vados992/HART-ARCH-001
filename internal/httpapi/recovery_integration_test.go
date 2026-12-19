@@ -118,7 +118,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 		token := r.Form.Get("token")
 		subject := ""
 		switch token {
-		case "fixture-a":
+		case "fixture-a", "fixture-no-mfa":
 			subject = a.subject
 		case "fixture-b":
 			subject = b.subject
@@ -135,7 +135,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"active": true, "sub": subject, "exp": time.Now().Add(time.Minute).Unix()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"amr": map[bool][]string{true: {"mfa"}}[token != "fixture-no-mfa"], "active": true, "sub": subject, "exp": time.Now().Add(time.Minute).Unix()})
 	}))
 	defer provider.Close()
 	verifier := auth.NewIntrospector(config.Config{IntrospectionURL: provider.URL, OAuthClientID: "test", OAuthClientSecret: strings.Repeat("test-", 8)}, provider.Client())
@@ -287,6 +287,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if err := json.Unmarshal(caseCreated.Body.Bytes(), &caseRecord); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("AttachmentAccessAndScan", func(t *testing.T) { verifyDocuments(t, handler, caseRecord.ID) })
 	post := func(title string) *httptest.ResponseRecorder {
 		return call("POST", "/v1/cases", "fixture-a", `{"title":"`+title+`","description":"Request help understanding available support","category":"social"}`)
 	}

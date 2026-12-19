@@ -19,6 +19,7 @@ Create these secrets through the approved secret-management process:
 - hart-db-migration: key database-url. This account is used only by the one-shot migration Job and is never injected into the API Deployment.
 - hart-idp-client: keys client-id and client-secret.
 - hart-db-analytics: key database-url. This login must be the separate hart_analytics role, not the API runtime or migration account.
+- hart-sla-identity: key subject. Use one active sla_service identity and one scheduled job per tenant.
 - hart-analytics-identity: key subject. The subject must map to an active authz identity with the analytics_service role in exactly one tenant.
 - hart-api-tls: TLS certificate and private key for the approved API hostname.
 

@@ -15,9 +15,12 @@ go test -race -count=1 ./...
 go build ./cmd/hart-api
 go build ./cmd/hart-migrate
 go build ./cmd/hart-analytics
+go build ./cmd/hart-sla
 ```
 
-For PostgreSQL integration and RLS tests, configure both connection strings:
+For PostgreSQL integration and RLS tests, configure all three connections to one disposable database.
+
+- `HART_ANALYTICS_DATABASE_URL` for the separate restricted analytics login.
 - `HART_TEST_DATABASE_URL`: migration/test connection with schema-owner privileges.
 - `HART_RUNTIME_DATABASE_URL`: restricted application role with no superuser, role-creation, database-creation, or RLS-bypass privileges.
 
@@ -31,7 +34,7 @@ The integration tests are skipped when these variables are absent. A plain `go t
 4. Check `curl -fsS http://localhost:8080/healthz` and `curl -fsS http://localhost:8080/readyz`.
 5. Protected endpoints remain unavailable until a valid RFC 7662 introspection service and server-side identity mapping are configured.
 
-The Compose file builds and starts the non-root API container and PostgreSQL only. The web client is a separate Vite application and is not included in this Compose stack. Its current `package.json` still uses `latest` for several dependencies and the repository does not yet contain a lockfile; therefore frontend dependency resolution is not yet reproducible. Do not treat the frontend build as release-reproducible until exact dependency versions and a committed lockfile are in place, and CI uses `npm ci`.
+The Compose file builds and starts the non-root API container and PostgreSQL only. The web client is a separate Vite application and is not included in this Compose stack. Both clients use npm ci with committed dependency locks.
 
 ## Backup and restore verification
 
@@ -41,7 +44,7 @@ Create a custom-format backup:
 DATABASE_URL='postgres://...' BACKUP_DIR='./backups' bash infra/backup/backup.sh
 ```
 
-Restore verification requires a NEW, EMPTY, isolated PostgreSQL database. The script refuses a target containing user objects; it does not drop schemas or overwrite an existing database.
+Use matching PostgreSQL 16 clients. Preserve ownership and ACLs. Pre-provision source roles on the isolated target and restore as an account authorized to assign those owners. Restore verification requires a NEW, EMPTY, isolated PostgreSQL database. The script refuses a target containing user objects; it does not drop schemas or overwrite an existing database.
 
 ```bash
 BACKUP_FILE='./backups/hart-YYYYMMDDTHHMMSSZ.dump' \
@@ -53,15 +56,19 @@ The verification checks the checksum sidecar, archive readability, actual restor
 
 ## CI gates
 
-The HART CI workflow runs Go formatting checks, vet, race-enabled unit tests, PostgreSQL integration tests, and builds all three Go binaries. A separate job creates a backup and restores it into an isolated empty database, then checks a known data row.
+The HART CI workflow runs Go formatting checks, vet, race-enabled unit tests, PostgreSQL integration tests, and builds all four Go binaries. A separate job creates a backup and restores it into an isolated empty database, then checks a known data row.
 
 CI success is evidence for the tested commit and tested environment only. It is not a penetration test, legal/privacy assessment, clinical safety review, external audit, or production-readiness approval.
 
-## Local frontend (development only)\n\nFrom `web/`, install dependencies and start the Vite server only after configuring the `VITE_OIDC_*` variables in the root `.env` or the frontend environment file. The current dependency manifest is not lockfile-pinned, so this is a development convenience, not a reproducible release build.\n\n## Remaining production controls
+## Local frontend (development only)
+
+Configure the public VITE_OIDC_* variables in the web client environment. Run npm ci and npm run build in web/, then npm ci and npm run typecheck in mobile/. See [pilot operating notes](PILOT_CORE.md) for additional configuration.
+
+## Remaining production controls
 
 - External independent penetration test and threat-model review.
 - End-to-end authorization review of every endpoint, role, purpose, assignment, and RLS policy.
-- MFA/step-up authentication integrated with the identity provider; the current request context defaults step-up to false.
+- Verify the MFA assertion with the approved identity provider and implement fresh step-up for sensitive operations.
 - External immutable audit sink and tested retention/deletion policy.
 - Encrypted off-site backups, access separation, defined RPO/RTO, scheduled restore drills, and alerting.
 - Secrets manager/KMS, key rotation, incident response, monitoring, on-call ownership, and operational runbooks.
