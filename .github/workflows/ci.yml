@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   backend:
@@ -28,6 +28,7 @@ jobs:
           --health-retries 20
     env:
       HART_TEST_DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart?sslmode=disable
+      HART_ANALYTICS_DATABASE_URL: postgres://hart_analytics:hart-ci-analytics@localhost:5432/hart?sslmode=disable
       HART_RUNTIME_DATABASE_URL: postgres://hart_runtime:hart-ci-runtime@localhost:5432/hart?sslmode=disable
     steps:
       - name: Checkout
@@ -40,26 +41,17 @@ jobs:
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          sudo apt-get install --yes postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Create restricted runtime role
         env:
           PGPASSWORD: hart-ci-migrator
         run: |
           psql "$HART_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE hart_runtime LOGIN PASSWORD 'hart-ci-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-          GRANT CONNECT ON DATABASE hart TO hart_runtime;
+          CREATE ROLE hart_analytics LOGIN PASSWORD 'hart-ci-analytics' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          GRANT CONNECT ON DATABASE hart TO hart_runtime,hart_analytics;
           SQL
-      - name: Apply gofmt on isolated audit branch
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/')
-        run: |
-          gofmt -w ./cmd ./internal
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add ./cmd ./internal
-            git commit -m "chore: apply gofmt to Go sources"
-            git push
-          fi
       - name: Check formatting
         run: |
           files="$(gofmt -l ./cmd ./internal)"
@@ -112,7 +104,8 @@ jobs:
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          sudo apt-get install --yes postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Create source schema and restore target
         env:
           PGPASSWORD: hart-ci-migrator
@@ -121,7 +114,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE hart_runtime LOGIN PASSWORD 'hart-ci-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE hart_analytics LOGIN PASSWORD 'hart-ci-analytics' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE hart TO hart_runtime, hart_analytics"
-          go mod tidy
+          go mod verify
           go run ./cmd/hart-migrate
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE backup_probe (id integer PRIMARY KEY, payload text NOT NULL);

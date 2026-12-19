@@ -2,12 +2,15 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Vados992/HART-ARCH-001/internal/ai"
 	"github.com/Vados992/HART-ARCH-001/internal/auth"
@@ -65,6 +68,7 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 	m.Handle("PATCH /v1/social/applications/{id}", s.protect("self_access", http.HandlerFunc(s.updateSocialApplicationStatus)))
 	m.Handle("PATCH /v1/recovery/plans/{id}", s.protect("self_access", http.HandlerFunc(s.updateRecoveryPlanStatus)))
 	m.Handle("PUT /v1/profile", s.protect("self_access", http.HandlerFunc(s.updateProfile)))
+	m.Handle("GET /v1/cases/{id}", s.protect("case_management", http.HandlerFunc(s.caseDetails)))
 	m.Handle("GET /v1/cases", s.protect("case_management", http.HandlerFunc(s.listCases)))
 	m.Handle("POST /v1/cases", s.protect("case_management", http.HandlerFunc(s.createCase)))
 	m.Handle("POST /v1/cases/{id}/assign", s.protectAction("case_management", "assign_case", http.HandlerFunc(s.assignCase)))
@@ -86,7 +90,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		if o != "" && o == s.corsOrigin {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, Idempotency-Key")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
 		}
 		if r.Method == "OPTIONS" {
@@ -131,6 +135,7 @@ func (s *Server) protect(purpose string, next http.Handler) http.Handler {
 }
 func (s *Server) protectAction(purpose, action string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
 		h := strings.TrimSpace(r.Header.Get("Authorization"))
 		if !strings.HasPrefix(h, "Bearer ") || len(h) <= 7 {
 			writeError(w, 401, "bearer_token_required")
@@ -205,6 +210,13 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		ctx = context.WithValue(ctx, transactionKey{}, tx)
 		recorder := newBufferedResponse()
 		next.ServeHTTP(recorder, r.WithContext(ctx))
+		// Error responses must not commit partial assignment, audit or domain writes.
+		if recorder.status >= 400 {
+			_ = tx.Rollback(context.Background())
+			committed = true
+			flushBuffered(w, recorder)
+			return
+		}
 		if err = tx.Commit(r.Context()); err != nil {
 			writeError(w, 500, "transaction_commit_failed")
 			return
@@ -232,7 +244,7 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": "ready"})
 }
 func (s *Server) ensureUser(c context.Context, tx pgx.Tx, sub string) error {
-	_, e := tx.Exec(c, `INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT(subject) DO NOTHING`, sub)
+	_, e := tx.Exec(c, `INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT DO NOTHING`, sub)
 	return e
 }
 func (s *Server) audit(c context.Context, tx pgx.Tx, p requestPrincipal, action, kind, id, requestID string) error {
@@ -254,25 +266,33 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 }
 
 type caseInput struct {
+	Summary     string `json:"summary"`
+	Contact     string `json:"preferred_contact"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Category    string `json:"category"`
 }
 type caseItem struct {
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	Description     string    `json:"description"`
-	Category        string    `json:"category"`
-	Status          string    `json:"status"`
-	CreatedBy       string    `json:"created_by"`
-	AssignedTo      *string   `json:"assigned_to"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TenantID        string    `json:"-"`
-	AssignedViaCase bool      `json:"-"`
+	Priority        string     `json:"priority"`
+	DueAt           time.Time  `json:"due_at"`
+	FollowUp        *time.Time `json:"follow_up_at"`
+	Outcome         *string    `json:"outcome"`
+	ResultNote      *string    `json:"result_note"`
+	Alternative     bool       `json:"needs_alternative"`
+	ID              string     `json:"id"`
+	Title           string     `json:"title"`
+	Description     string     `json:"description"`
+	Category        string     `json:"category"`
+	Status          string     `json:"status"`
+	CreatedBy       string     `json:"created_by"`
+	AssignedTo      *string    `json:"assigned_to"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	TenantID        string     `json:"-"`
+	AssignedViaCase bool       `json:"-"`
 }
 
-const columns = `id::text,title,description,category,status,created_by,assigned_to,created_at,updated_at,tenant_id::text`
+const columns = `id::text,title,description,category,status,created_by,assigned_to,created_at,updated_at,tenant_id::text,priority,due_at,follow_up_at,outcome,result_note,needs_alternative`
 
 type profileInput struct {
 	DisplayName       string `json:"display_name"`
@@ -324,7 +344,7 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.PreferredLanguage = strings.TrimSpace(in.PreferredLanguage)
-	if len(in.DisplayName) < 2 || len(in.DisplayName) > 120 {
+	if utf8.RuneCountInString(in.DisplayName) < 2 || utf8.RuneCountInString(in.DisplayName) > 120 {
 		writeError(w, 400, "display_name_invalid")
 		return
 	}
@@ -366,7 +386,7 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request) {
 	items := []caseItem{}
 	for rows.Next() {
 		var v caseItem
-		if e := rows.Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.AssignedViaCase); e != nil {
+		if e := rows.Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative, &v.AssignedViaCase); e != nil {
 			writeError(w, 500, "case_scan_failed")
 			return
 		}
@@ -411,29 +431,65 @@ func (s *Server) createCase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_json")
 		return
 	}
+	if d.Decode(&struct{}{}) != io.EOF || (in.Title != "" && in.Summary != "") {
+		writeError(w, 400, "invalid_json")
+		return
+	}
+	if in.Contact == "" {
+		in.Contact = "IN_APP"
+	}
+	if in.Title == "" {
+		in.Title = in.Summary
+	}
+	if in.Category == "SOCIAL_SUPPORT" {
+		in.Category = "social"
+	}
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" || len(key) > 128 || len(r.Header.Values("Idempotency-Key")) != 1 {
+		writeError(w, 400, "idempotency_key_required")
+		return
+	}
+	in.Summary = ""
 	in.Title = strings.TrimSpace(in.Title)
 	in.Description = strings.TrimSpace(in.Description)
 	in.Category = strings.TrimSpace(in.Category)
-	if len(in.Title) < 3 || len(in.Title) > 180 || len(in.Description) > 5000 || !validCategory(in.Category) {
+	if in.Contact != "IN_APP" || utf8.RuneCountInString(in.Title) < 3 || utf8.RuneCountInString(in.Title) > 180 || utf8.RuneCountInString(in.Description) > 5000 || !validCategory(in.Category) {
 		writeError(w, 400, "validation_failed")
 		return
 	}
 	id := uuid.New()
-	if !s.authorize(p, "create", authz.Resource{Type: "support_case", TenantID: p.TenantID, OwnerID: p.UserID, Sensitivity: "standard"}, "case_management", false) {
+	if !hasRole(p.Roles, "veteran") || !s.authorize(p, "create", authz.Resource{Type: "support_case", TenantID: p.TenantID, OwnerID: p.UserID, Sensitivity: "standard"}, "case_management", false) {
 		writeError(w, 403, "abac_denied")
 		return
 	}
 	var v caseItem
-	e := tx.QueryRow(r.Context(), `INSERT INTO support_cases(id,title,description,category,created_by,tenant_id) VALUES($1,$2,$3,$4,$5,$6::uuid) RETURNING `+columns, id, in.Title, in.Description, in.Category, p.Subject, p.TenantID).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID)
-	if e != nil {
-		writeError(w, 403, "case_create_denied")
+	payload, _ := json.Marshal(in)
+	digest := sha256.Sum256(payload)
+	err := tx.QueryRow(r.Context(), `INSERT INTO support_cases(id,title,description,category,created_by,tenant_id,request_key,request_hash,preferred_contact)
+ VALUES($1,$2,$3,$4,$5,$6::uuid,$7,$8,$9)
+ ON CONFLICT(tenant_id,created_by,request_key) DO NOTHING RETURNING `+columns, id, in.Title, in.Description, in.Category, p.Subject, p.TenantID, key, digest[:], in.Contact).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative)
+	status, action := 201, "create"
+	if errors.Is(err, pgx.ErrNoRows) {
+		var same bool
+		err = tx.QueryRow(r.Context(), `SELECT `+columns+`,request_hash=$4 FROM support_cases WHERE tenant_id=$1 AND created_by=$2 AND request_key=$3`, p.TenantID, p.Subject, key, digest[:]).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative, &same)
+		if err == nil && !same {
+			writeError(w, 409, "idempotency_key_conflict")
+			return
+		}
+		status, action = 200, "replay"
+	}
+	if err != nil {
+		writeError(w, 500, "case_create_failed")
 		return
 	}
-	if e = s.audit(r.Context(), tx, p, "create", "support_case", v.ID, p.RequestID); e != nil {
+	if err = s.audit(r.Context(), tx, p, action, "support_case", v.ID, p.RequestID); err != nil {
 		writeError(w, 500, "audit_write_failed")
 		return
 	}
-	writeJSON(w, 201, v)
+	writeJSON(w, status, struct {
+		caseItem
+		CaseID string `json:"case_id"`
+	}{v, v.ID})
 }
 func (s *Server) navigation(w http.ResponseWriter, r *http.Request) {
 	p, tx := getP(r), getTx(r)

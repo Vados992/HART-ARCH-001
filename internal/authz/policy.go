@@ -55,6 +55,9 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		}
 		return false
 	}
+	if r.Type != "identity" {
+		self = self && has("veteran")
+	}
 	switch r.Sensitivity {
 	case "clinical":
 		if action == "read" && self && c.Purpose == "self_access" {

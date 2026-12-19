@@ -30,7 +30,9 @@ if [[ "$existing_objects" != "0" ]]; then
   exit 1
 fi
 
-pg_restore --exit-on-error --no-owner --no-acl --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
+major="$(psql "$RESTORE_DATABASE_URL" -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int / 10000")"
+[[ "$(pg_restore --version | awk '{print $3}' | cut -d. -f1)" == "$major" ]] || { echo "Use pg_restore matching target major version" >&2; exit 1; }
+pg_restore --exit-on-error --single-transaction --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
 
 required_tables=("public.hart_schema_migrations" "public.audit_events" "authz.identities" "public.support_cases")
 for table in "${required_tables[@]}"; do
@@ -43,4 +45,23 @@ migration_count="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c '
   echo "Restore verification failed: migration ledger is empty" >&2
   exit 1
 }
+psql "$RESTORE_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+ IF NOT (has_table_privilege('hart_runtime','public.support_cases','SELECT')
+   AND has_column_privilege('hart_runtime','public.support_cases','status','UPDATE')
+   AND has_table_privilege('hart_runtime','public.audit_events','INSERT')
+   AND has_table_privilege('hart_analytics','analytics.tenant_aggregate_metrics','INSERT')
+   AND has_table_privilege('hart_runtime','public.case_events','SELECT'))
+   OR has_table_privilege('hart_runtime','public.audit_events','DELETE,UPDATE,SELECT')
+   OR EXISTS(SELECT FROM pg_roles WHERE rolname IN ('hart_runtime','hart_analytics') AND (rolsuper OR rolbypassrls))
+   OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity) <> 3
+ THEN RAISE EXCEPTION 'Invalid runtime permissions or RLS after restore'; END IF;
+END $$;
+BEGIN;
+SET LOCAL ROLE hart_runtime;
+SELECT id FROM public.support_cases LIMIT 0;
+SELECT user_id FROM authz.identities LIMIT 0;
+ROLLBACK;
+SQL
 printf 'Restore verification passed: %s migrations restored into the isolated target.\n' "$migration_count"

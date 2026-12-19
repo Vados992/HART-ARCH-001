@@ -48,7 +48,7 @@ jobs:
           psql -h localhost -U postgres -d hart_test -v ON_ERROR_STOP=1 -c "GRANT CONNECT, CREATE ON DATABASE hart_test TO hart_app"
           psql -h localhost -U postgres -d hart_test -v ON_ERROR_STOP=1 -c "GRANT USAGE, CREATE ON SCHEMA public TO hart_app"
       - name: Resolve and verify Go dependencies
-        run: go mod tidy
+        run: go mod verify
       - name: Run Go unit and PostgreSQL integration tests
         run: go test -v ./...
       - name: Run Go static analysis
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
       - run: npm run build
   mobile-typecheck:
     runs-on: ubuntu-latest
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
       - run: npm run typecheck
   container-validation:
     runs-on: ubuntu-latest

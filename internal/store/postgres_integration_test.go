@@ -151,6 +151,9 @@ func TestPostgresRLSRejectsCrossTenantAndUnassignedAccess(t *testing.T) {
 	}
 	_ = crossAuditTx.Rollback(ctx)
 	for _, v := range []struct{ id, title, subject, user, tenant string }{{caseA, "Tenant A case", subjectA, userA, tenantA}, {caseB, "Tenant B case", subjectB, userB, tenantB}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1,id,$2 FROM authz.roles WHERE code='veteran'`, v.user, v.tenant); err != nil {
+			t.Fatal(err)
+		}
 		seedTx, err := authz.BeginScopedTx(ctx, runtimePool, authz.VerifiedContext{SubjectID: v.user, TenantID: v.tenant, ExternalSubject: v.subject, Purpose: "case_management", RequestID: uuid.NewString()})
 		if err != nil {
 			t.Fatal(err)

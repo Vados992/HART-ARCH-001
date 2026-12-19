@@ -41,7 +41,7 @@ async function loadWorkspace(token: string, roles: string[]): Promise<Workspace>
   if (has("veteran")) {
     jobs.push((async () => {
       const [profile,cases,recovery,social,legal,opportunities,employment,employmentConsent,partners,referrals,partnerConsent] = await Promise.all([
-        hartApi.profile(token), hartApi.cases(token), hartApi.recoveryPlans(token),
+        hartApi.profile(token).catch(e=>{if(e.message==="profile_not_found (HTTP 404)")return undefined;throw e;}), hartApi.cases(token), hartApi.recoveryPlans(token),
         hartApi.socialApplications(token), hartApi.legalMatters(token),
         hartApi.employmentOpportunities(token), hartApi.employmentApplications(token),
         hartApi.employmentConsent(token), hartApi.partnerOrganizations(token),
@@ -58,6 +58,7 @@ async function loadWorkspace(token: string, roles: string[]): Promise<Workspace>
       Object.assign(data,{cases,assignedRecovery,legalQueue});
     })());
   }
+  if (!has("veteran") && !has("coordinator") && (has("social_worker")||has("legal_advisor")||has("employer_partner"))) jobs.push(hartApi.cases(token).then(c=>{data.cases=c}));
   if (has("social_worker")) jobs.push((async () => { data.assignedSocial = await hartApi.assignedSocialApplications(token); })());
   if (has("legal_advisor")) jobs.push((async () => { data.assignedLegal = await hartApi.assignedLegalMatters(token); })());
   if (has("admin") || has("auditor") || has("coordinator")) {
@@ -73,6 +74,8 @@ function App() {
   const [me,setMe] = useState<Me|null>(null);
   const [workspace,setWorkspace] = useState<Workspace>(emptyWorkspace);
   const [loading,setLoading] = useState(true);
+  const draft = React.useRef({payload:"",key:""});
+  const [history,setHistory]=useState<Record<string,string[]>>({});
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -144,22 +147,52 @@ function App() {
       </form>
     </section>}
 
-    {(veteran||coordinator)&&<section className="panel">
+    {(veteran||coordinator||socialWorker||legalAdvisor||me.roles.includes("employer_partner"))&&<section className="panel">
       <h2>{coordinator?"Черга справ і супровід":"Мої звернення"}</h2>
-      {veteran&&<form className="form-grid" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.createCase(accessToken,{title:String(f.get("title")),description:String(f.get("description")),category:String(f.get("category"))}),"Звернення створено");e.currentTarget.reset();}}>
+      {veteran&&<form className="form-grid" onSubmit={(e:FormEvent<HTMLFormElement>)=>{
+        e.preventDefault();
+        const form=e.currentTarget, f=new FormData(form);
+        const input={title:String(f.get("title")),description:String(f.get("description")),category:String(f.get("category"))};
+        const payload=JSON.stringify(input);
+        if(draft.current.payload!==payload)draft.current={payload,key:crypto.randomUUID()};
+        void run(async()=>{await hartApi.createCase(accessToken,draft.current.key,input);draft.current={payload:"",key:""};form.reset()},"Звернення створено");
+      }}>
         <input name="title" required minLength={3} maxLength={180} placeholder="Тема звернення"/>
         <select name="category"><option value="social">Соціальна підтримка</option><option value="legal">Правова допомога</option><option value="employment">Працевлаштування</option><option value="navigation">Навігація послугами</option></select>
         <textarea name="description" placeholder="Короткий опис потреби" maxLength={5000}/>
         <button disabled={busy}>Створити звернення</button>
       </form>}
       <div className="records">{workspace.cases.map(item=><article className="record" key={item.id}>
-        <div><b>{item.title}</b><p>{item.category} · {item.status}</p><small>ID: {item.id}</small></div>
-        {(coordinator||item.created_by===me.subject||item.assigned_to===me.subject)&&<div className="record-actions">
-          <select aria-label="Статус справи" defaultValue={item.status} onChange={e=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,e.target.value))}>
-            <option value={item.status}>{item.status}</option><option value="in_progress">in_progress</option><option value="waiting">waiting</option><option value="resolved">resolved</option><option value="closed">closed</option>
-          </select>
-        </div>}
-        {coordinator&&<form className="assign-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.assignCase(accessToken,item.id,String(f.get("user_id")),String(f.get("relationship"))),"Відповідального призначено");}}>
+        <div><b>{item.title}</b><p>{item.category} · {item.status} · {item.priority}</p>
+          <small>Строк {new Date(item.follow_up_at || item.due_at).toLocaleString("uk-UA")}</small>
+          {item.needs_alternative&&<p role="alert">Потрібно знайти альтернативну послугу та перепризначити справу.</p>}
+          {item.outcome&&<p>{item.outcome} · {item.result_note}</p>}
+          <button disabled={busy} onClick={()=>void run(async()=>{
+            const detail=await hartApi.history(accessToken,item.id);
+            setHistory(prev=>({...prev,[item.id]:detail.events.map(ev=>new Date(ev.at).toLocaleString("uk-UA")+" · "+ev.reason)}));
+          },"Історію оновлено")}>Історія</button>
+          {history[item.id]?.map((entry,i)=><p key={i}>{entry}</p>)}
+        </div>
+        <div className="record-actions">
+        {coordinator && item.status==="open" && <form onSubmit={e=>{e.preventDefault(); const priority=String(new FormData(e.currentTarget).get("priority"));void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"review",{priority}))}}>
+          <select aria-label="Пріоритет" name="priority" defaultValue="P3">{["P1","P2","P3","P4"].map(v=><option key={v}>{v}</option>)}</select><button disabled={busy}>Розглянути</button></form>}
+        {item.assigned_to===me.subject && item.status==="assigned" && <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"in_progress"))}>Прийняти в роботу</button>}
+        {(coordinator||item.assigned_to===me.subject) && item.status==="in_progress" && <>
+          <form onSubmit={e=>{e.preventDefault(); const follow_up_at=new Date(String(new FormData(e.currentTarget).get("when"))).toISOString();void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"waiting",{follow_up_at}))}}>
+            <input required type="datetime-local" name="when" aria-label="Контрольна дата"/><button disabled={busy}>Очікувати відповідь</button></form>
+          {!item.needs_alternative&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"resolved",{outcome:String(f.get("outcome")),result_note:String(f.get("note"))}))}}>
+            <select name="outcome" aria-label="Результат"><option value="achieved">Досягнуто</option><option value="partial">Частково</option><option value="not_achieved">Не досягнуто</option></select>
+            <input required name="note" maxLength={1000} placeholder="Підсумок без чутливих даних"/><button disabled={busy}>Надіслати результат</button></form>}
+        </>}
+        {(coordinator||item.assigned_to===me.subject) && item.status==="waiting" && <>
+          <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"in_progress"))}>Продовжити</button>
+          <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"in_progress",{reason:"partner_declined"}))}>Партнер відмовив</button></>}
+        {item.status==="resolved" && item.created_by===me.subject && <>
+          <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"closed"))}>Підтвердити результат і закрити</button>
+          <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"in_progress"))}>Повернути в роботу</button></>}
+        {item.status==="closed" && coordinator && me.roles.includes("senior_coordinator") && <button disabled={busy} onClick={()=>void run(()=>hartApi.updateCaseStatus(accessToken,item.id,"in_progress",{reason:"appeal"}))}>Відкрити за зверненням</button>}
+        </div>
+        {coordinator&&["review","assigned","in_progress","waiting"].includes(item.status)&&<form className="assign-form" onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>hartApi.assignCase(accessToken,item.id,String(f.get("user_id")),String(f.get("relationship"))),"Відповідального призначено");}}>
           <input name="user_id" required placeholder="UUID відповідального працівника"/>
           <select name="relationship"><option value="case_management">Координатор</option><option value="social_support">Соціальний працівник</option><option value="legal_assistance">Правовий радник</option><option value="employment_support">Партнер з працевлаштування</option></select>
           <button disabled={busy}>Призначити</button>

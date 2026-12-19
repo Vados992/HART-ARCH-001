@@ -6,7 +6,10 @@ export type Me = {
   scopes: string[];
 };
 
+export type CaseChange = { priority?:string; follow_up_at?:string; outcome?:string; result_note?:string; reason?:string };
 export type SupportCase = {
+  due_at:string; priority:string; follow_up_at?:string; needs_alternative:boolean;
+  outcome?:string; result_note?:string;created_by:string;assigned_to?:string;
   id: string;
   title: string;
   description: string;
@@ -90,7 +93,7 @@ export type PartnerReferralConsent = {
 const API_URL = (process.env.EXPO_PUBLIC_HART_API_URL ?? "").replace(/\/$/, "");
 
 async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-  if (!API_URL) throw new Error("HART API URL is not configured");
+  if (!API_URL.startsWith("https://")) throw new Error("HART API URL is not configured");
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
@@ -109,18 +112,15 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 }
 
 export const hartApi = {
+  saveProfile: (token:string, display_name:string) => request("/v1/profile",token,{method:"PUT",body:JSON.stringify({display_name,preferred_language:"uk"})}),
   me: (token: string) => request<Me>("/v1/me", token),
   cases: async (token: string) => (await request<{ items: SupportCase[] }>("/v1/cases", token)).items,
-  createCase: (token: string, input: { title: string; description: string; category: string }) =>
-    request<SupportCase>("/v1/cases", token, { method: "POST", body: JSON.stringify(input) }),
+  createCase: (token: string, key: string, input: { title: string; description: string; category: string }) =>
+    request<SupportCase>("/v1/cases", token, {method: "POST",headers: {"Idempotency-Key": key},body:JSON.stringify(input)}),
   assignCase: (token: string, id: string, userId: string, relationship: string) =>
     request<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userId, relationship }) }),
-  updateCaseStatus: (token: string, id: string, status: string) =>
-    request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
-  assignCase: (token: string, id: string, input: { user_id: string; relationship: string }) =>
-    request<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, { method: "POST", body: JSON.stringify(input) }),
-  updateCaseStatus: (token: string, id: string, status: string) =>
-    request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
+  updateCaseStatus: (token: string, id: string, status: string, details:CaseChange={}) =>
+    request<SupportCase>(`/v1/cases/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status, ...details }) }),
 
   recoveryPlans: async (token: string) => (await request<{ items: RecoveryPlan[] }>("/v1/recovery/plans", token)).items,
   assignedRecoveryPlans: async (token: string) => (await request<{ items: RecoveryPlan[] }>("/v1/recovery/assigned", token)).items,
@@ -137,8 +137,6 @@ export const hartApi = {
     request<SocialApplication>("/v1/social/applications", token, { method: "POST", body: JSON.stringify({ service_code: serviceCode }) }),
   withdrawSocialApplication: (token: string, id: string) =>
     request<SocialApplication>(`/v1/social/applications/${id}`, token, { method: "PATCH", body: JSON.stringify({ status: "withdrawn" }) }),
-  assignedSocialApplications: async (token: string) =>
-    (await request<{ items: SocialApplication[] }>("/v1/social/assigned", token)).items,
   reviewSocialApplication: (token: string, id: string, status: string) =>
     request<SocialApplication>(`/v1/social/assigned/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
   updateSocialApplicationStatus: (token: string, id: string, status: string) =>
@@ -149,9 +147,6 @@ export const hartApi = {
   legalAssignmentQueue: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assignment-queue", token)).items,
   assignLegalMatter: (token: string, id: string, userID: string) =>
     request<{ matter_id: string; user_id: string }>(`/v1/legal/matters/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
-  assignLegalMatter: (token: string, id: string, userId: string) =>
-    request<{ matter_id: string; user_id: string; relationship: string }>(`/v1/legal/matters/${id}/assign`, token, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
-  assignedLegalMatters: async (token: string) => (await request<{ items: LegalMatter[] }>("/v1/legal/assigned", token)).items,
   createLegalMatter: (token: string, matterCode: string) =>
     request<LegalMatter>("/v1/legal/matters", token, { method: "POST", body: JSON.stringify({ matter_code: matterCode }) }),
   updateLegalMatterStatus: (token: string, id: string, status: string) =>

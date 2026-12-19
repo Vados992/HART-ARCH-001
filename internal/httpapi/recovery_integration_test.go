@@ -143,6 +143,7 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	call := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Idempotency-Key", "test-request-key")
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -208,38 +209,40 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if err := partnerTx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	consent := call(http.MethodGet, "/v1/partners/referral-consent", "fixture-a", "")
-	if consent.Code != http.StatusOK || !strings.Contains(consent.Body.String(), partnerReferralConsentVersion) {
-		t.Fatalf("partner referral consent unavailable: %d %s", consent.Code, consent.Body.String())
-	}
-	directory := call(http.MethodGet, "/v1/partners/organizations?service_type=social", "fixture-a", "")
-	if directory.Code != http.StatusOK || !strings.Contains(directory.Body.String(), organizationID) {
-		t.Fatalf("verified partner directory unavailable: %d %s", directory.Code, directory.Body.String())
-	}
-	referralBody := "{\"organization_id\":\"" + organizationID + "\",\"service_type\":\"social\",\"consent_version\":\"" + partnerReferralConsentVersion + "\",\"accepted\":true}"
-	referral := call(http.MethodPost, "/v1/partners/referrals", "fixture-a", referralBody)
-	if referral.Code != http.StatusCreated || !strings.Contains(referral.Body.String(), "\"external_delivery\":false") {
-		t.Fatalf("partner referral creation failed or delivery boundary missing: %d %s", referral.Code, referral.Body.String())
-	}
-	var referralPayload map[string]any
-	if err := json.Unmarshal(referral.Body.Bytes(), &referralPayload); err != nil {
-		t.Fatal(err)
-	}
-	referralObject, ok := referralPayload["referral"].(map[string]any)
-	if !ok {
-		t.Fatalf("partner referral object missing: %#v", referralPayload)
-	}
-	referralID, ok := referralObject["id"].(string)
-	if !ok || referralID == "" {
-		t.Fatalf("partner referral id missing: %#v", referralObject)
-	}
-	referralList := call(http.MethodGet, "/v1/partners/referrals", "fixture-a", "")
-	if referralList.Code != http.StatusOK || !strings.Contains(referralList.Body.String(), referralID) {
-		t.Fatalf("partner referral list failed: %d %s", referralList.Code, referralList.Body.String())
-	}
-	referralWithdrawn := call(http.MethodPatch, "/v1/partners/referrals/"+referralID, "fixture-a", "{\"status\":\"withdrawn\"}")
-	if referralWithdrawn.Code != http.StatusOK {
-		t.Fatalf("partner referral withdrawal failed: %d %s", referralWithdrawn.Code, referralWithdrawn.Body.String())
+	{
+		consent := call(http.MethodGet, "/v1/partners/referral-consent", "fixture-a", "")
+		if consent.Code != http.StatusOK || !strings.Contains(consent.Body.String(), partnerReferralConsentVersion) {
+			t.Fatalf("partner referral consent unavailable: %d %s", consent.Code, consent.Body.String())
+		}
+		directory := call(http.MethodGet, "/v1/partners/organizations?service_type=social", "fixture-a", "")
+		if directory.Code != http.StatusOK || !strings.Contains(directory.Body.String(), organizationID) {
+			t.Fatalf("verified partner directory unavailable: %d %s", directory.Code, directory.Body.String())
+		}
+		referralBody := "{\"organization_id\":\"" + organizationID + "\",\"service_type\":\"social\",\"consent_version\":\"" + partnerReferralConsentVersion + "\",\"accepted\":true}"
+		referral := call(http.MethodPost, "/v1/partners/referrals", "fixture-a", referralBody)
+		if referral.Code != http.StatusCreated || !strings.Contains(referral.Body.String(), "\"external_delivery\":false") {
+			t.Fatalf("partner referral creation failed or delivery boundary missing: %d %s", referral.Code, referral.Body.String())
+		}
+		var referralPayload map[string]any
+		if err := json.Unmarshal(referral.Body.Bytes(), &referralPayload); err != nil {
+			t.Fatal(err)
+		}
+		referralObject, ok := referralPayload["referral"].(map[string]any)
+		if !ok {
+			t.Fatalf("partner referral object missing: %#v", referralPayload)
+		}
+		referralID, ok := referralObject["id"].(string)
+		if !ok || referralID == "" {
+			t.Fatalf("partner referral id missing: %#v", referralObject)
+		}
+		referralList := call(http.MethodGet, "/v1/partners/referrals", "fixture-a", "")
+		if referralList.Code != http.StatusOK || !strings.Contains(referralList.Body.String(), referralID) {
+			t.Fatalf("partner referral list failed: %d %s", referralList.Code, referralList.Body.String())
+		}
+		referralWithdrawn := call(http.MethodPatch, "/v1/partners/referrals/"+referralID, "fixture-a", "{\"status\":\"withdrawn\"}")
+		if referralWithdrawn.Code != http.StatusOK {
+			t.Fatalf("partner referral withdrawal failed: %d %s", referralWithdrawn.Code, referralWithdrawn.Body.String())
+		}
 	}
 
 	caseCreated := call(http.MethodPost, "/v1/cases", "fixture-a", `{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
@@ -250,6 +253,23 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if err := json.Unmarshal(caseCreated.Body.Bytes(), &caseRecord); err != nil {
 		t.Fatal(err)
 	}
+	post := func(title string) *httptest.ResponseRecorder {
+		return call("POST", "/v1/cases", "fixture-a", `{"title":"`+title+`","description":"Request help understanding available support","category":"social"}`)
+	}
+	if r := post("Benefits navigation request"); r.Code != 200 || !strings.Contains(r.Body.String(), caseRecord.ID) {
+		t.Fatalf("replay: %d %s", r.Code, r.Body)
+	}
+	if r := post("Other request"); r.Code != 409 {
+		t.Fatalf("conflicting key: %d", r.Code)
+	}
+	patch := func(token, body string, want int) {
+		r := call("PATCH", "/v1/cases/"+caseRecord.ID+"/status", token, body)
+		if r.Code != want {
+			t.Fatalf("%s %s: %d %s want %d", token, body, r.Code, r.Body, want)
+		}
+	}
+	patch("fixture-a", `{"status":"closed"}`, 409)
+	patch("fixture-coord", `{"status":"review","priority":"P2"}`, 200)
 	coordinatorQueue := call(http.MethodGet, "/v1/cases", "fixture-coord", "")
 	if coordinatorQueue.Code != http.StatusOK || !strings.Contains(coordinatorQueue.Body.String(), caseRecord.ID) {
 		t.Fatalf("coordinator queue did not include tenant case: %d %s", coordinatorQueue.Code, coordinatorQueue.Body.String())
@@ -268,7 +288,9 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if workerQueue.Code != http.StatusOK || !strings.Contains(workerQueue.Body.String(), caseRecord.ID) {
 		t.Fatalf("assigned worker cannot see case: %d %s", workerQueue.Code, workerQueue.Body.String())
 	}
-	caseWaiting := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-worker", `{"status":"waiting"}`)
+	patch("fixture-worker", `{"status":"in_progress"}`, 200)
+	patch("fixture-worker", `{"status":"waiting"}`, 409)
+	caseWaiting := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-worker", `{"status":"waiting","follow_up_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
 	if caseWaiting.Code != http.StatusOK {
 		t.Fatalf("assigned worker status update failed: %d %s", caseWaiting.Code, caseWaiting.Body.String())
 	}
@@ -276,13 +298,26 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if ownerCannotResolve.Code != http.StatusConflict {
 		t.Fatalf("veteran must not resolve own case: %d %s", ownerCannotResolve.Code, ownerCannotResolve.Body.String())
 	}
-	coordinatorResolve := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-coord", `{"status":"resolved"}`)
+	patch("fixture-coord", `{"status":"in_progress","reason":"partner_declined"}`, 200)
+	patch("fixture-coord", `{"status":"resolved","outcome":"achieved","result_note":"test"}`, 409)
+	if r := call("POST", "/v1/cases/"+caseRecord.ID+"/assign", "fixture-coord", assignmentBody); r.Code != 200 {
+		t.Fatalf("alternative assignment failed: %s", r.Body)
+	}
+	patch("fixture-worker", `{"status":"in_progress"}`, 200)
+	patch("fixture-coord", `{"status":"resolved"}`, 409)
+	coordinatorResolve := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-coord", `{"status":"resolved","outcome":"achieved","result_note":"Support confirmed"}`)
 	if coordinatorResolve.Code != http.StatusOK {
 		t.Fatalf("coordinator case resolution failed: %d %s", coordinatorResolve.Code, coordinatorResolve.Body.String())
 	}
 	ownerClose := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-a", `{"status":"closed"}`)
 	if ownerClose.Code != http.StatusOK {
 		t.Fatalf("veteran case closure failed: %d %s", ownerClose.Code, ownerClose.Body.String())
+	}
+	if r := call("GET", "/v1/cases/"+caseRecord.ID, "fixture-a", ""); r.Code != 200 || !strings.Contains(r.Body.String(), "partner_declined") {
+		t.Fatalf("history %d %s", r.Code, r.Body)
+	}
+	if r := call("GET", "/v1/cases/"+caseRecord.ID, "fixture-b", ""); r.Code != 404 {
+		t.Fatalf("outsider got case: %d", r.Code)
 	}
 	outsiderCase := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-b", `{"status":"closed"}`)
 	if outsiderCase.Code != http.StatusNotFound {
@@ -437,8 +472,8 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if matter.MatterCode != "benefits_appeal" || matter.Status != "submitted" {
 		t.Fatalf("unexpected legal matter: %+v", matter)
 	}
-	assignmentBody := "{\"user_id\":\"" + advisorUser + "\"}"
-	coordinatorAssignment := call(http.MethodPost, "/v1/legal/matters/"+matter.ID+"/assign", "fixture-coord", assignmentBody)
+	legalAssignmentBody := "{\"user_id\":\"" + advisorUser + "\"}"
+	coordinatorAssignment := call(http.MethodPost, "/v1/legal/matters/"+matter.ID+"/assign", "fixture-coord", legalAssignmentBody)
 	if coordinatorAssignment.Code != http.StatusOK {
 		t.Fatalf("coordinator legal assignment failed: %d %s", coordinatorAssignment.Code, coordinatorAssignment.Body.String())
 	}

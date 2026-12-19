@@ -1,6 +1,9 @@
 export type Me = { subject: string; user_id: string; tenant_id: string; roles: string[]; scopes: string[] };
 export type Profile = { id: string; display_name: string; preferred_language: string; [key: string]: unknown };
-export type SupportCase = { id: string; title: string; description: string; category: string; status: string; created_by: string; created_at: string; updated_at: string; assigned_to?: string | null };
+export type CaseChange = { priority?:string; follow_up_at?:string; outcome?:string; result_note?:string; reason?:string };
+export type SupportCase = {
+  due_at:string; priority:string; follow_up_at?:string; needs_alternative:boolean;
+  outcome?:string; result_note?:string; id: string; title: string; description: string; category: string; status: string; created_by: string; created_at: string; updated_at: string; assigned_to?: string | null };
 export type RecoveryPlan = { id: string; status: string; goals: string[]; created_at: string; updated_at: string };
 export type SocialApplication = { id: string; service_code: string; status: string; created_at: string; updated_at: string };
 export type LegalMatter = { id: string; matter_code: string; status: string; created_at: string; updated_at: string };
@@ -40,13 +43,14 @@ export const hartApi = {
   updateProfile: (token: string, input: { display_name: string; preferred_language: string }) =>
     apiRequest<Profile>("/v1/profile", token, json("PUT", input)),
 
+  history: (token:string,id:string) => apiRequest<{events:Array<{reason:string;at:string}>}>(`/v1/cases/${id}`,token),
   cases: (token: string) => items<SupportCase>("/v1/cases", token),
-  createCase: (token: string, input: { title: string; description: string; category: string }) =>
-    apiRequest<SupportCase>("/v1/cases", token, json("POST", input)),
+  createCase: (token: string, key: string, input: { title: string; description: string; category: string }) =>
+    apiRequest<SupportCase>("/v1/cases", token, {method: "POST",headers: {"Idempotency-Key": key},body:JSON.stringify(input)}),
   assignCase: (token: string, id: string, user_id: string, relationship: string) =>
     apiRequest<{ case_id: string; user_id: string; relationship: string }>(`/v1/cases/${id}/assign`, token, json("POST", { user_id, relationship })),
-  updateCaseStatus: (token: string, id: string, status: string) =>
-    apiRequest<SupportCase>(`/v1/cases/${id}/status`, token, json("PATCH", { status })),
+  updateCaseStatus: (token: string, id: string, status: string, details:CaseChange={}) =>
+    apiRequest<SupportCase>(`/v1/cases/${id}/status`, token, json("PATCH", { status, ...details })),
 
   recoveryPlans: (token: string) => items<RecoveryPlan>("/v1/recovery/plans", token),
   createRecoveryPlan: (token: string, goals: string[]) => apiRequest<RecoveryPlan>("/v1/recovery/plans", token, json("POST", { goals })),

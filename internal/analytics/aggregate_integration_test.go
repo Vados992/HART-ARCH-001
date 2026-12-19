@@ -62,6 +62,9 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
 		if _, err := migrator.Exec(ctx, `INSERT INTO hart_users(subject) VALUES($1) ON CONFLICT(subject) DO NOTHING`, veteranSubjects[i]); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := migrator.Exec(ctx, `INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1,id,$2 FROM authz.roles WHERE code='veteran'`, user, tenant); err != nil {
+			t.Fatal(err)
+		}
 		ownerTx, err := authz.BeginScopedTx(ctx, runtime, authz.VerifiedContext{SubjectID: user, TenantID: tenant, ExternalSubject: veteranSubjects[i], Purpose: "case_management", RequestID: uuid.NewString()})
 		if err != nil {
 			t.Fatal(err)

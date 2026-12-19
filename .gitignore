@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+!.env.analytics.example
+node_modules
+dist/
+*.tsbuildinfo
+.expo/
+*.dump*
+/hart-api
+/hart-analytics
+/hart-migrate
+/hart-sla

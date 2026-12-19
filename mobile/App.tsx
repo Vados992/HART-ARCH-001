@@ -1,3 +1,4 @@
+import {randomUUID} from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Switch, Text,
@@ -50,6 +51,9 @@ export default function App() {
     usePKCE: true
   }, discovery);
 
+  const draft=React.useRef({payload:"",key:""});
+  const [profileName,setProfileName]=useState("");
+  const [results,setResults]=useState<Record<string,string>>({});
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Me | null>(null);
   const [cases, setCases] = useState<SupportCase[]>([]);
@@ -234,7 +238,11 @@ export default function App() {
       return;
     }
     await runAction(async () => {
-      await hartApi.createCase(token, { title: title.trim(), description: description.trim(), category: "navigation" });
+      const input={title:title.trim(),description:description.trim(),category:"navigation"};
+      const payload=JSON.stringify(input);
+      if(draft.current.payload!==payload) draft.current={key:randomUUID(),payload};
+      await hartApi.createCase(token,draft.current.key,input);
+      draft.current={key:"",payload:""};
       setTitle("");
       setDescription("");
     }, "Support request submitted.");
@@ -289,7 +297,7 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setProfile(null);
-    setCases([]);
+    setCases([]); setResults({});setProfileName("");draft.current={key:"",payload:""};
     setPlans([]);
     setSocialApplications([]);
     setAssignedSocialApplications([]);
@@ -343,31 +351,46 @@ export default function App() {
           <View key={item.id} style={styles.caseRow}>
             <Text style={styles.caseTitle}>{item.title}</Text>
             <Text style={styles.body}>{item.category} · {item.status}</Text>
-            {isCoordinator ? <>
+            <Text>{item.priority} · {new Date(item.follow_up_at||item.due_at).toLocaleString()}</Text>
+            {item.needs_alternative && <Text>Alternative service required</Text>}
+            {item.outcome && <Text>{item.outcome} · {item.result_note}</Text>}
+            {isCoordinator && item.status==="open" && <Button title="Review (standard priority)" onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"review",{priority:"P3"}))} disabled={loading}/>}
+            {isCoordinator && ["review","assigned","in_progress","waiting"].includes(item.status) ? <>
               <TextInput style={styles.input} placeholder="Staff user UUID" value={assigneeUserId} onChangeText={setAssigneeUserId} autoCapitalize="none" />
               <Text style={styles.caption}>Assignment relationship: {assignmentRelationship}</Text>
               <View style={styles.assignmentButtons}>
+                <Button title="Coordinator" onPress={()=>setAssignmentRelationship("case_management")}/>
                 <Button title="Social" onPress={() => setAssignmentRelationship("social_support")} />
                 <Button title="Legal" onPress={() => setAssignmentRelationship("legal_assistance")} />
                 <Button title="Employment" onPress={() => setAssignmentRelationship("employment_support")} />
               </View>
               <Button title="Assign staff member" onPress={() => runAction(() => hartApi.assignCase(token, item.id, assigneeUserId.trim(), assignmentRelationship))} disabled={loading || assigneeUserId.trim().length === 0} />
-              {["open", "resolved"].includes(item.status) ? <Button title="Close case" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "closed"))} disabled={loading} /> : null}
-              {item.status === "in_progress" ? <>
-                <Button title="Mark waiting" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "waiting"))} disabled={loading} />
-                <Button title="Mark resolved" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "resolved"))} disabled={loading} />
-              </> : null}
-              {item.status === "waiting" ? <>
-                <Button title="Resume work" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "in_progress"))} disabled={loading} />
-                <Button title="Mark resolved" onPress={() => runAction(() => hartApi.updateCaseStatus(token, item.id, "resolved"))} disabled={loading} />
-              </> : null}
             </> : null}
+            {item.status==="assigned" && item.assigned_to===profile?.subject && <Button title="Accept assignment" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"in_progress"))}/>}
+            {item.status==="resolved" && item.created_by===profile?.subject && <>
+              <Button title="Confirm outcome and close" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"closed"))}/>
+              <Button title="Return for further support" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"in_progress"))}/>
+            </>}
+            {isCoordinator || item.assigned_to===profile?.subject ? <>
+              {item.status==="waiting" && <>
+               <Button title="Resume work" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"in_progress"))}/>
+               <Button title="Partner declined" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"in_progress",{reason:"partner_declined"}))}/>
+              </>}
+              {item.status==="in_progress" && !item.needs_alternative && <>
+                <Button title="Wait for reply · follow up in 24 h" disabled={loading} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"waiting",{follow_up_at:new Date(Date.now()+86400000).toISOString()}))}/>
+                <TextInput style={styles.input} placeholder="Outcome without sensitive details" value={results[item.id]||""} maxLength={1000} onChangeText={value=>setResults(prev=>({...prev,[item.id]:value}))}/>
+                {["achieved","partial","not_achieved"].map(outcome=><Button key={outcome} title={outcome.replace("_"," ")} disabled={loading||!results[item.id]?.trim()} onPress={()=>runAction(()=>hartApi.updateCaseStatus(token,item.id,"resolved",{outcome,result_note:results[item.id]}))}/>)}
+              </>}
+            </>:null}
           </View>
         )}
+        {isVeteran && <>
+        <TextInput style={styles.input} placeholder="Profile display name" value={profileName} onChangeText={setProfileName} maxLength={120}/>
+        <Button title="Save profile (Ukrainian)" disabled={loading||profileName.trim().length<2} onPress={()=>runAction(()=>hartApi.saveProfile(token,profileName.trim()))}/>
         <TextInput style={styles.input} placeholder="Request title" value={title} onChangeText={setTitle} maxLength={180} />
         <TextInput style={[styles.input, styles.multiline]} placeholder="Describe the non-clinical support needed" value={description} onChangeText={setDescription} multiline maxLength={2000} />
         <Text style={styles.caption}>Do not enter medical or psychological records in this general support request.</Text>
-        <Button title="Submit support request" onPress={createCase} disabled={loading} />
+        <Button title="Submit support request" onPress={createCase} disabled={loading} /></>}
       </View>
 
       {profile?.roles.includes("legal_advisor") ? <View style={styles.card}>

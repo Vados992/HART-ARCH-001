@@ -35,9 +35,17 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies each embedded migration once. Files own their transaction boundaries;
-// executing them inside an additional pgx transaction would break scripts containing BEGIN/COMMIT.
-func Migrate(ctx context.Context, db *pgxpool.Pool) error {
+// Migrate serializes concurrent startups and records each version in the same
+// transaction as its DDL. Embedded scripts have one outer BEGIN/COMMIT pair.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	db, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Rollback(context.Background())
+	if _, err = db.Exec(ctx, `SELECT pg_advisory_xact_lock(284731, 1)`); err != nil {
+		return err
+	}
 	if _, err := db.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.hart_schema_migrations (
   version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
  )`); err != nil {
@@ -63,12 +71,19 @@ func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if _, err = db.Exec(ctx, string(b)); err != nil {
+		script := strings.TrimSpace(string(b))
+		if e.Name() != "001_init.sql" {
+			if !strings.HasPrefix(script, "BEGIN;") || !strings.HasSuffix(script, "COMMIT;") {
+				return fmt.Errorf("unexpected migration wrapper: %s", e.Name())
+			}
+			script = strings.TrimSuffix(strings.TrimPrefix(script, "BEGIN;"), "COMMIT;")
+		}
+		if _, err = db.Exec(ctx, script); err != nil {
 			return fmt.Errorf("migration %s: %w", e.Name(), err)
 		}
 		if _, err = db.Exec(ctx, `INSERT INTO public.hart_schema_migrations(version) VALUES($1)`, e.Name()); err != nil {
 			return fmt.Errorf("record migration %s: %w", e.Name(), err)
 		}
 	}
-	return nil
+	return db.Commit(ctx)
 }
