@@ -17,10 +17,12 @@ var ErrUnavailable = errors.New("OAuth 2.0 introspection is not configured")
 var ErrUnauthorized = errors.New("invalid or inactive access token")
 
 type Principal struct {
+	MFA     bool
 	Subject string
 	Scopes  []string
 }
 type Introspector struct {
+	strict                                             bool
 	endpoint, clientID, clientSecret, issuer, audience string
 	client                                             *http.Client
 }
@@ -31,16 +33,17 @@ func NewIntrospector(c config.Config, client *http.Client) *Introspector {
 	}
 	clone := *client
 	clone.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	return &Introspector{c.IntrospectionURL, c.OAuthClientID, c.OAuthClientSecret, c.ExpectedIssuer, c.ExpectedAudience, &clone}
+	return &Introspector{c.Environment == "production" || c.Environment == "staging", c.IntrospectionURL, c.OAuthClientID, c.OAuthClientSecret, c.ExpectedIssuer, c.ExpectedAudience, &clone}
 }
 
 type response struct {
-	Active bool   `json:"active"`
-	Sub    string `json:"sub"`
-	Iss    string `json:"iss"`
-	Aud    any    `json:"aud"`
-	Scope  string `json:"scope"`
-	Exp    int64  `json:"exp"`
+	AMR    []string `json:"amr"`
+	Active bool     `json:"active"`
+	Sub    string   `json:"sub"`
+	Iss    string   `json:"iss"`
+	Aud    any      `json:"aud"`
+	Scope  string   `json:"scope"`
+	Exp    int64    `json:"exp"`
 }
 
 func (i *Introspector) Verify(ctx context.Context, token string) (Principal, error) {
@@ -81,7 +84,16 @@ func (i *Introspector) Verify(ctx context.Context, token string) (Principal, err
 	if i.audience != "" && !containsAudience(body.Aud, i.audience) {
 		return Principal{}, ErrUnauthorized
 	}
-	return Principal{Subject: body.Sub, Scopes: strings.Fields(body.Scope)}, nil
+	mfa := false
+	for _, method := range body.AMR {
+		if method == "mfa" {
+			mfa = true
+		}
+	}
+	if i.strict && (body.Exp <= time.Now().Unix() || !mfa || i.issuer == "" || i.audience == "") {
+		return Principal{}, ErrUnauthorized
+	}
+	return Principal{MFA: mfa, Subject: body.Sub, Scopes: strings.Fields(body.Scope)}, nil
 }
 func containsAudience(v any, want string) bool {
 	switch a := v.(type) {

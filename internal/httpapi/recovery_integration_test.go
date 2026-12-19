@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/Vados992/HART-ARCH-001/internal/deadlines"
 	"io"
 	"log/slog"
 	"net/http"
@@ -245,6 +246,39 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 		}
 	}
 
+	t.Run("ConcurrentRetryAndDocumentExample", func(t *testing.T) {
+		ch := make(chan *httptest.ResponseRecorder, 8)
+		for n := 0; n < 8; n++ {
+			go func() {
+				req := httptest.NewRequest("POST", "/v1/cases", strings.NewReader(`{"category":"SOCIAL_SUPPORT","summary":"Потрібна консультація щодо соціальних послуг","preferred_contact":"IN_APP"}`))
+				req.Header.Set("Authorization", "Bearer fixture-a")
+				req.Header.Set("Idempotency-Key", "parallel-create")
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				ch <- rec
+			}()
+		}
+		created := 0
+		id := ""
+		for n := 0; n < 8; n++ {
+			rec := <-ch
+			if rec.Code == 201 {
+				created++
+			} else if rec.Code != 200 {
+				t.Fatalf("concurrent retry: %d %s", rec.Code, rec.Body)
+			}
+			var x struct {
+				ID string `json:"case_id"`
+			}
+			if json.Unmarshal(rec.Body.Bytes(), &x) != nil || x.ID == "" || (id != "" && id != x.ID) {
+				t.Fatalf("inconsistent case ID %s", rec.Body)
+			}
+			id = x.ID
+		}
+		if created != 1 {
+			t.Fatalf("created %d cases", created)
+		}
+	})
 	caseCreated := call(http.MethodPost, "/v1/cases", "fixture-a", `{"title":"Benefits navigation request","description":"Request help understanding available support","category":"social"}`)
 	if caseCreated.Code != http.StatusCreated {
 		t.Fatalf("case creation failed: %d %s", caseCreated.Code, caseCreated.Body.String())
@@ -269,7 +303,31 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 		}
 	}
 	patch("fixture-a", `{"status":"closed"}`, 409)
-	patch("fixture-coord", `{"status":"review","priority":"P2"}`, 200)
+	patch("fixture-coord", `{"status":"review","priority":"P1"}`, 200)
+	t.Run("DeadlineOnceAndScopedInbox", func(t *testing.T) {
+		user, sub := uuid.NewString(), "sla-"+uuid.NewString()
+		if _, err := migrator.Exec(ctx, `INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2,$3)`, sub, user, a.tenant); err != nil {
+			t.Fatal(err)
+		}
+		v := authz.VerifiedContext{SubjectID: user, ExternalSubject: sub, TenantID: a.tenant, Purpose: "case_management", Action: "check_deadlines", RequestID: uuid.NewString()}
+		if _, err := deadlines.Sweep(ctx, runtime, v); err == nil {
+			t.Fatal("worker without role allowed")
+		}
+		if _, err := migrator.Exec(ctx, `INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1,id,$2 FROM authz.roles WHERE code='sla_service'`, user, a.tenant); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []int64{1, 0} {
+			if n, err := deadlines.Sweep(ctx, runtime, v); err != nil || n != want {
+				t.Fatalf("deadline inserts %d want %d err %v", n, want, err)
+			}
+		}
+		if r := call("GET", "/v1/notifications", "fixture-a", ""); r.Code != 200 || !strings.Contains(r.Body.String(), `"event":"E1"`) {
+			t.Fatalf("missing deadline event: %s", r.Body)
+		}
+		if r := call("GET", "/v1/notifications", "fixture-b", ""); r.Code != 200 || strings.Contains(r.Body.String(), caseRecord.ID) {
+			t.Fatalf("cross-organization event: %s", r.Body)
+		}
+	})
 	coordinatorQueue := call(http.MethodGet, "/v1/cases", "fixture-coord", "")
 	if coordinatorQueue.Code != http.StatusOK || !strings.Contains(coordinatorQueue.Body.String(), caseRecord.ID) {
 		t.Fatalf("coordinator queue did not include tenant case: %d %s", coordinatorQueue.Code, coordinatorQueue.Body.String())
@@ -318,6 +376,9 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	}
 	if r := call("GET", "/v1/cases/"+caseRecord.ID, "fixture-b", ""); r.Code != 404 {
 		t.Fatalf("outsider got case: %d", r.Code)
+	}
+	if r := call("GET", "/v1/cases/"+caseRecord.ID, "fixture-worker", ""); r.Code != 404 {
+		t.Fatalf("former handler sees closed case %d", r.Code)
 	}
 	outsiderCase := call(http.MethodPatch, "/v1/cases/"+caseRecord.ID+"/status", "fixture-b", `{"status":"closed"}`)
 	if outsiderCase.Code != http.StatusNotFound {

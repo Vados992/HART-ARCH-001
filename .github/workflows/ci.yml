@@ -38,11 +38,6 @@ jobs:
         with:
           go-version: "1.23"
           cache: true
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Create restricted runtime role
         env:
           PGPASSWORD: hart-ci-migrator
@@ -69,6 +64,7 @@ jobs:
           go build ./cmd/hart-api
           go build ./cmd/hart-migrate
           go build ./cmd/hart-analytics
+          go build ./cmd/hart-sla
       - name: Build non-root API container
         run: docker build --tag hart-api:ci .
 
@@ -101,11 +97,16 @@ jobs:
         with:
           go-version: "1.23"
           cache: true
-      - name: Install PostgreSQL client
+      - name: Run archive tools from the PostgreSQL 16 image
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/pg-bin" "$BACKUP_DIR"
+          cat >"$RUNNER_TEMP/pg-bin/pg_dump" <<'SH'
+          #!/bin/bash
+          exec docker run --rm --network host --user "$(id -u):$(id -g)" -v "$BACKUP_DIR:$BACKUP_DIR" postgres:16 "$(basename "$0")" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/pg-bin/pg_dump"
+          ln -s pg_dump "$RUNNER_TEMP/pg-bin/pg_restore"
+          echo "$RUNNER_TEMP/pg-bin" >> "$GITHUB_PATH"
       - name: Create source schema and restore target
         env:
           PGPASSWORD: hart-ci-migrator
@@ -131,3 +132,8 @@ jobs:
         run: |
           restored="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT payload FROM public.backup_probe WHERE id=1;")"
           test "$restored" = "restore-verification"
+      - name: Exercise restored workflow with runtime permissions
+        env:
+          HART_TEST_DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart_restore?sslmode=disable
+          HART_RUNTIME_DATABASE_URL: postgres://hart_runtime:hart-ci-runtime@localhost:5432/hart_restore?sslmode=disable
+        run: go test -count=1 -run TestRecoveryPlanWorkflowIsTenantScoped ./internal/httpapi

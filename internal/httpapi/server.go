@@ -69,6 +69,7 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 	m.Handle("PATCH /v1/recovery/plans/{id}", s.protect("self_access", http.HandlerFunc(s.updateRecoveryPlanStatus)))
 	m.Handle("PUT /v1/profile", s.protect("self_access", http.HandlerFunc(s.updateProfile)))
 	m.Handle("GET /v1/cases/{id}", s.protect("case_management", http.HandlerFunc(s.caseDetails)))
+	m.Handle("GET /v1/notifications", s.protect("case_management", http.HandlerFunc(s.notifications)))
 	m.Handle("GET /v1/cases", s.protect("case_management", http.HandlerFunc(s.listCases)))
 	m.Handle("POST /v1/cases", s.protect("case_management", http.HandlerFunc(s.createCase)))
 	m.Handle("POST /v1/cases/{id}/assign", s.protectAction("case_management", "assign_case", http.HandlerFunc(s.assignCase)))
@@ -172,7 +173,7 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		if requestID == "" || len(requestID) > 128 {
 			requestID = uuid.NewString()
 		}
-		verified := authz.VerifiedContext{SubjectID: userID, TenantID: tenantID, ExternalSubject: p.Subject, Purpose: purpose, Action: action, RequestID: requestID, StepUpAuthenticated: false}
+		verified := authz.VerifiedContext{SubjectID: userID, TenantID: tenantID, ExternalSubject: p.Subject, Purpose: purpose, Action: action, RequestID: requestID, StepUpAuthenticated: p.MFA}
 		tx, err := authz.BeginScopedTx(r.Context(), s.db, verified)
 		if err != nil {
 			writeError(w, 503, "scoped_transaction_unavailable")
@@ -203,6 +204,10 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		rows.Close()
 		if err != nil {
 			writeError(w, 503, "role_resolution_failed")
+			return
+		}
+		if len(roles) == 0 || hasRole(roles, "sla_service", "analytics_service") {
+			writeError(w, 403, "interactive_role_required")
 			return
 		}
 		principal := requestPrincipal{Subject: p.Subject, UserID: userID, TenantID: tenantID, RequestID: requestID, Scopes: p.Scopes, Roles: roles}
@@ -237,7 +242,16 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	c, x := context.WithTimeout(r.Context(), 2*time.Second)
 	defer x()
-	if e := s.db.Ping(c); e != nil {
+	var ready bool
+	if err := s.db.QueryRow(c, `SELECT current_user='hart_runtime'
+ AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls))
+ AND has_table_privilege('public.support_cases','SELECT')
+ AND has_column_privilege('public.support_cases','status','UPDATE')
+ AND has_table_privilege('public.case_events','SELECT')
+ AND has_table_privilege('public.audit_events','INSERT')
+ AND NOT has_table_privilege('public.audit_events','SELECT,UPDATE,DELETE')
+ AND to_regprocedure('authz.deadline_worker()') IS NOT NULL
+ AND (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity AND relowner<>current_user::regrole)=3`).Scan(&ready); err != nil || !ready {
 		writeError(w, 503, "database_unavailable")
 		return
 	}

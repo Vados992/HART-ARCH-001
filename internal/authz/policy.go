@@ -136,6 +136,12 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		return deny("legal_matter_requires_owner_or_assigned_legal_advisor")
 	}
 
+	if r.Type == "analytics_summary" {
+		if c.Purpose == "administration" && action == "read" && (has("coordinator") || has("admin") || has("auditor")) {
+			return allow("summary_reader")
+		}
+		return deny("summary_role_required")
+	}
 	if r.Type == "service_directory" && action == "read" && c.Purpose == "social_support" && (has("veteran") || has("coordinator") || has("social_worker") || has("legal_advisor") || has("employer_partner") || has("admin") || has("auditor")) {
 		return allow("tenant_verified_service_directory")
 	}

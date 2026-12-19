@@ -32,7 +32,13 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
-	if cfg.Environment != "production" {
+	if cfg.Environment == "production" || cfg.Environment == "staging" {
+		var safe bool
+		if err := db.QueryRow(ctx, `SELECT current_user='hart_runtime' AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb FROM pg_roles WHERE rolname=current_user`).Scan(&safe); err != nil || !safe {
+			logger.Error("restricted runtime database role required")
+			os.Exit(1)
+		}
+	} else {
 		migrationDSN := cfg.MigrationDatabaseURL
 		if migrationDSN == "" {
 			migrationDSN = cfg.DatabaseURL

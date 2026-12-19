@@ -48,7 +48,7 @@ func (v VerifiedContext) Validate() error {
 		action = "request"
 	}
 	switch action {
-	case "request", "assign_legal_matter", "assign_case", "update_case_status", "aggregate_support_cases":
+	case "request", "assign_legal_matter", "assign_case", "update_case_status", "aggregate_support_cases", "check_deadlines":
 		return nil
 	default:
 		return ErrInvalidVerifiedContext

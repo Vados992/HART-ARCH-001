@@ -28,7 +28,12 @@ func Load() (Config, error) {
 	if c.IntrospectionURL != "" && (c.OAuthClientID == "" || c.OAuthClientSecret == "") {
 		return Config{}, fmt.Errorf("introspection URL requires client ID and secret")
 	}
-	if c.Environment == "production" {
+	switch c.Environment {
+	case "development", "test", "staging", "production":
+	default:
+		return Config{}, fmt.Errorf("unknown APP_ENV")
+	}
+	if c.Environment == "production" || c.Environment == "staging" {
 		if c.IntrospectionURL == "" || c.OAuthClientID == "" || c.OAuthClientSecret == "" || c.ExpectedIssuer == "" || c.ExpectedAudience == "" {
 			return Config{}, fmt.Errorf("production requires OIDC introspection URL, client credentials, expected issuer and audience")
 		}
@@ -41,8 +46,8 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("DATABASE_URL must be a PostgreSQL URL")
 		}
 		sslmode := db.Query().Get("sslmode")
-		if sslmode != "verify-full" && sslmode != "verify-ca" {
-			return Config{}, fmt.Errorf("production DATABASE_URL must use sslmode=verify-full or verify-ca")
+		if sslmode != "verify-full" || len(db.Query()["sslmode"]) != 1 || db.Hostname() == "" {
+			return Config{}, fmt.Errorf("production DATABASE_URL must use sslmode=verify-full")
 		}
 		origin, err := url.Parse(c.CORSOrigin)
 		if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,5 +109,22 @@ func TestVerifiedIdentityMiddlewareUsesScopedTransaction(t *testing.T) {
 	denied.ServeHTTP(badRecorder, badReq)
 	if badRecorder.Code != http.StatusUnauthorized {
 		t.Fatalf("unverified identity headers must not authenticate; status=%d body=%s", badRecorder.Code, badRecorder.Body.String())
+	}
+
+	if _, err := migrator.Exec(ctx, `DELETE FROM authz.user_roles WHERE user_id=$1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	revoked := httptest.NewRecorder()
+	handler.ServeHTTP(revoked, req)
+	if revoked.Code != 403 {
+		t.Fatalf("expected immediate denial on role removal, got %d", revoked.Code)
+	}
+	if _, err := migrator.Exec(ctx, `UPDATE authz.identities SET active=false WHERE user_id=$1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	revoked = httptest.NewRecorder()
+	handler.ServeHTTP(revoked, req)
+	if revoked.Code != 403 || !strings.Contains(revoked.Body.String(), "identity_not_provisioned") {
+		t.Fatalf("identity still active: %d", revoked.Code)
 	}
 }

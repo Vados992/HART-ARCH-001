@@ -64,7 +64,7 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
 	if err := profileTx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []struct{ user, code string }{{veteran.user, "veteran"}, {advisor.user, "legal_advisor"}, {coordinator.user, "coordinator"}} {
+	for _, role := range []struct{ user, code string }{{outsider.user, "veteran"}, {veteran.user, "veteran"}, {advisor.user, "legal_advisor"}, {coordinator.user, "coordinator"}} {
 		if _, err := migrator.Exec(ctx, `INSERT INTO authz.roles(code,description) VALUES($1,$1) ON CONFLICT(code) DO NOTHING`, role.code); err != nil {
 			t.Fatal(err)
 		}

@@ -107,3 +107,27 @@ func TestIntrospectorDoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("introspection client followed redirect")
 	}
 }
+
+func TestDeployedIntrospectionRequiresMFAAndExpiry(t *testing.T) {
+	for _, test := range []struct {
+		name, extra string
+		ok          bool
+	}{
+		{"missing MFA", `,"exp":4102444800`, false},
+		{"password only", `,"exp":4102444800,"amr":["pwd"]`, false},
+		{"missing expiry", `,"amr":["mfa"]`, false},
+		{"verified", `,"exp":4102444800,"amr":["mfa"]`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"active":true,"sub":"x","iss":"issuer","aud":"api"%s}`, test.extra)
+			}))
+			defer server.Close()
+			v := NewIntrospector(config.Config{Environment: "production", IntrospectionURL: server.URL, ExpectedIssuer: "issuer", ExpectedAudience: "api"}, server.Client())
+			p, err := v.Verify(context.Background(), "synthetic")
+			if (err == nil) != test.ok || p.MFA != test.ok {
+				t.Fatalf("got %v %v", p, err)
+			}
+		})
+	}
+}
