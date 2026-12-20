@@ -87,7 +87,6 @@ jobs:
     env:
       DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart?sslmode=disable
       MIGRATIONS_DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart?sslmode=disable
-      BACKUP_DIR: /tmp/hart-backups
       RESTORE_DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart_restore?sslmode=disable
     steps:
       - name: Checkout
@@ -99,10 +98,12 @@ jobs:
           cache: true
       - name: Run archive tools from the PostgreSQL 16 image
         run: |
-          mkdir -p "$RUNNER_TEMP/pg-bin" "$BACKUP_DIR"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends age
+          mkdir -p "$RUNNER_TEMP/pg-bin"
           cat >"$RUNNER_TEMP/pg-bin/pg_dump" <<'SH'
           #!/bin/bash
-          exec docker run --rm --network host --user "$(id -u):$(id -g)" -v "$BACKUP_DIR:$BACKUP_DIR" postgres:16 "$(basename "$0")" "$@"
+          exec docker run --rm -i --network host --user "$(id -u):$(id -g)" postgres:16 "$(basename "$0")" "$@"
           SH
           chmod +x "$RUNNER_TEMP/pg-bin/pg_dump"
           ln -s pg_dump "$RUNNER_TEMP/pg-bin/pg_restore"
@@ -121,17 +122,8 @@ jobs:
           CREATE TABLE backup_probe (id integer PRIMARY KEY, payload text NOT NULL);
           INSERT INTO backup_probe VALUES (1, 'restore-verification');
           SQL
-      - name: Create and validate backup
-        run: bash infra/backup/backup.sh
-      - name: Restore into isolated empty database
-        run: |
-          BACKUP_FILE="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'hart-*.dump' -print -quit)"
-          test -n "$BACKUP_FILE"
-          BACKUP_FILE="$BACKUP_FILE" bash infra/backup/restore-verify.sh
-      - name: Verify restored data
-        run: |
-          restored="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT payload FROM public.backup_probe WHERE id=1;")"
-          test "$restored" = "restore-verification"
+      - name: Exercise encrypted backup, refusal cases and isolated recovery
+        run: bash infra/backup/test-drill.sh
       - name: Exercise restored workflow with runtime permissions
         env:
           HART_TEST_DATABASE_URL: postgres://hart_migrator:hart-ci-migrator@localhost:5432/hart_restore?sslmode=disable

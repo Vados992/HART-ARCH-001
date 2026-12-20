@@ -6,6 +6,8 @@ Civilian support and case-management platform. HART is not a military command sy
 
 ## Pilot engineering build
 
+[Готовність до державного пілоту за HART-ARCH-001](docs/PILOT_GATES_UA.md)
+
 [Setup, case workflow, deadlines, encrypted attachments and limitations](docs/PILOT_CORE.md) · [Case API](docs/openapi-case.yaml)
 
 Synthetic verification only. Do not deploy on real records until operator acceptance and external approvals.

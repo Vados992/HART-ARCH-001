@@ -11,3 +11,4 @@ dist/
 /hart-analytics
 /hart-migrate
 /hart-sla
+*.agekey

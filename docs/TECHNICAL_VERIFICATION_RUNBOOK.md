@@ -38,21 +38,26 @@ The Compose file builds and starts the non-root API container and PostgreSQL onl
 
 ## Backup and restore verification
 
-Create a custom-format backup:
+Use matching PostgreSQL 16 clients, Bash, GNU coreutils, cmp, and age with native public recipients. Use a private staging directory and protected libpq credentials. Avoid passwords in command arguments. Give the backup host only a verified public recipient. Keep the recovery identity outside the repository, archive storage and backup host. Provision it separately on the isolated recovery host with owner-only permissions. Never print it in job logs.
+
+On the backup host, supply DATABASE_URL, BACKUP_DIR and BACKUP_AGE_RECIPIENT. For synthetic drills only, the [test script](../infra/backup/test-drill.sh) creates short-lived test keys. It requires the synthetic backup_probe fixture in the CI workflow.
 
 ```bash
-DATABASE_URL='postgres://...' BACKUP_DIR='./backups' bash infra/backup/backup.sh
+bash infra/backup/backup.sh
 ```
 
-Use matching PostgreSQL 16 clients. Preserve ownership and ACLs. Pre-provision source roles on the isolated target and restore as an account authorized to assign those owners. Restore verification requires a NEW, EMPTY, isolated PostgreSQL database. The script refuses a target containing user objects; it does not drop schemas or overwrite an existing database.
+The script returns the encrypted .dump.age path on stdout. Transfer that file and its .sha256 sidecar together without renaming them. pg_dump streams directly into age. The backup job cannot test decryption. Schedule independent recovery and alert on missed backups or missed drills. The local 30-day cleanup covers only new encrypted pairs. Before switching jobs, inventory and separately secure existing plaintext archives under the operator's retention policy. The new restore script rejects legacy plaintext.
+
+On the isolated recovery host, use only a trusted archive with separately verified provenance. Anyone with the public recipient can create a new encrypted file with its own checksum. The checksum detects corruption, not the sender's identity. Pre-provision source roles and use a NEW, EMPTY disposable database with an account authorized to assign owners. This procedure executes SQL from the dump. Never target a live service.
 
 ```bash
-BACKUP_FILE='./backups/hart-YYYYMMDDTHHMMSSZ.dump' \
-RESTORE_DATABASE_URL='postgres://.../hart_restore' \
+BACKUP_FILE='/mnt/recovery/hart-YYYYMMDDTHHMMSSZ-RANDOM.dump.age' \
+RESTORE_AGE_IDENTITY='/run/secrets/hart-restore.agekey' \
+RESTORE_DATABASE_URL='postgresql://restore@localhost/hart_restore' \
 bash infra/backup/restore-verify.sh
 ```
 
-The verification checks the checksum sidecar, archive readability, actual restore completion, required tables, and a non-empty migration ledger. Never point this procedure at a production database.
+Allow enough temporary space for a private copy of the ciphertext. The script compares the exact checksum record and checks full decryption before contacting PostgreSQL. It rejects a populated target, restores with a single transaction, then checks tables, the migration ledger, grants and selected forced RLS policies. If a post-restore check fails, quarantine the target and retry on a new one. Test the application, document keys and audit trail before acceptance. Logical snapshots alone do not provide point-in-time recovery.
 
 ## CI gates
 
