@@ -57,7 +57,14 @@ jobs:
           fi
       - name: Static analysis
         run: go vet ./...
-      - name: Unit and PostgreSQL integration tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install portal test dependencies
+        run: npm ci --prefix web --no-audit --no-fund
+      - name: Unit, PostgreSQL and portal integration tests
+        env:
+          HART_WEB_CHECK: "1"
         run: go test -race -count=1 ./...
       - name: Build API and operational binaries
         run: |

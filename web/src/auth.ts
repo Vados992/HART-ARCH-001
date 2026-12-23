@@ -35,10 +35,12 @@ export async function signOut(): Promise<void> {
   await oidc().signoutRedirect();
 }
 
+// React StrictMode mounts twice in development. Consume each callback just once.
+let callback:Promise<User>|undefined;
 export async function loadAuthenticatedUser(): Promise<User | null> {
   const client = oidc();
   if (window.location.search.includes("code=") || window.location.search.includes("error=")) {
-    const user = await client.signinRedirectCallback();
+    const user = await (callback ??= client.signinRedirectCallback());
     window.history.replaceState({}, document.title, window.location.pathname);
     return user;
   }

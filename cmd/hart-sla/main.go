@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/Vados992/HART-ARCH-001/internal/authz"
+	"github.com/Vados992/HART-ARCH-001/internal/connectors"
 	"github.com/Vados992/HART-ARCH-001/internal/deadlines"
 	"github.com/Vados992/HART-ARCH-001/internal/store"
 	"github.com/google/uuid"
@@ -42,4 +43,26 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("tenant deadline sweep complete", "alerts", count, "tenant_id", tenantID)
+
+	gateway, err := connectors.OperatorAlerts(tenantID)
+	if err != nil {
+		logger.Error("operator relay configuration denied")
+		os.Exit(1)
+	}
+	if gateway == nil {
+		return
+	}
+	sent := 0
+	for sent < 10 {
+		ok, err := deadlines.DispatchOne(ctx, pool, verified, gateway)
+		if err != nil {
+			logger.Error("operator reminder dispatch failed")
+			os.Exit(1)
+		}
+		if !ok {
+			break
+		}
+		sent++
+	}
+	logger.Info("operator relay sweep complete", "acknowledged", sent)
 }

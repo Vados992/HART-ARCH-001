@@ -1,16 +1,17 @@
-# Initial administrator provisioning
+# Initial staff provisioning
 
-There is intentionally no public endpoint that grants roles. After identity-provider onboarding, a trusted database administrator must provision the first HART administrator through an audited, controlled change process.
+The API reads authz.identities and authz.user_roles. Legacy hart_user_roles records alone cannot open a staff workspace. Use an approved administrative connection after migration 030. Verify the immutable IdP subject, organization and change request outside HART. Require MFA. Never promote an applicant or share one identity between duties.
 
-Example SQL (replace the subject with the exact immutable `sub` claim returned by the approved identity provider):
+Open psql with -X on the controlled connection, then supply the four values with the prompts below. Run the file from the repository root. Do not copy production subjects into scripts or logs.
 
 ```sql
-INSERT INTO hart_users(subject) VALUES ('REPLACE_WITH_VERIFIED_SUBJECT')
-ON CONFLICT (subject) DO NOTHING;
-
-INSERT INTO hart_user_roles(subject, role)
-VALUES ('REPLACE_WITH_VERIFIED_SUBJECT', 'admin')
-ON CONFLICT DO NOTHING;
+\prompt 'Verified IdP subject  ' verified_subject
+\prompt 'Approved tenant UUID  ' tenant_id
+\prompt 'Duty (admin or registration_operator)  ' staff_role
+\prompt 'Approved change ticket  ' change_ticket
+\i infra/db/bootstrap-staff.sql
 ```
 
-Execute only through a restricted administrative session, record the approval/change ticket, and remove temporary DBA access afterwards. Never use a real person's subject in a public issue, commit, test fixture or documentation example. Review admin membership periodically.
+The script generates a new UUID and writes the role, binding and audit event atomically. It refuses an existing subject, including disabled ones. A registration operator has a separate account and cannot use the case API or combine roles. An administrator sees aggregate indicators and connector configuration. Administrator privileges do not permit approving registrations. Keep the migration login off the API host.
+
+For revocation, disable the mapping through the trusted identity process, audit the change, end the IdP session and verify denial on a new request. An in-flight operation may already have passed authorization. Do not delete the mapping to release a disabled subject for enrolment.
