@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
-: "${BACKUP_FILE:?BACKUP_FILE must point to a custom-format pg_dump archive}"
+: "${BACKUP_FILE:?Set BACKUP_FILE to the encrypted .dump.age archive}"
 : "${RESTORE_DATABASE_URL:?RESTORE_DATABASE_URL must point to a NEW, EMPTY verification database}"
+: "${RESTORE_AGE_IDENTITY:?Set RESTORE_AGE_IDENTITY to the private recovery key file}"
+for tool in age psql pg_restore sha256sum; do
+  command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 127; }
+done
+name="$(basename -- "$BACKUP_FILE")"
+[[ "$name" =~ ^hart-[a-zA-Z0-9-]+\.dump\.age$ && -f "$BACKUP_FILE" && -f "$BACKUP_FILE.sha256" ]] ||
+  { echo "Expected encrypted archive and checksum" >&2; exit 1; }
+[[ -f "$RESTORE_AGE_IDENTITY" && -r "$RESTORE_AGE_IDENTITY" ]] ||
+  { echo "Missing recovery identity file" >&2; exit 1; }
 
-command -v pg_restore >/dev/null 2>&1 || { echo "pg_restore is required" >&2; exit 127; }
-command -v psql >/dev/null 2>&1 || { echo "psql is required" >&2; exit 127; }
-[[ -f "$BACKUP_FILE" ]] || { echo "Backup file not found: $BACKUP_FILE" >&2; exit 1; }
-
-if [[ -f "$BACKUP_FILE.sha256" ]]; then
-  (cd "$(dirname "$BACKUP_FILE")" && sha256sum --check "$(basename "$BACKUP_FILE").sha256")
-else
-  echo "Checksum sidecar is missing; refusing restore verification" >&2
-  exit 1
-fi
-
-pg_restore --list "$BACKUP_FILE" >/dev/null
+# Keep both passes on the same private ciphertext snapshot. Never use a
+# filename supplied by the checksum file, or materialize a plaintext dump.
+stage="$(mktemp -d)"
+trap 'rm -rf -- "$stage"' EXIT
+cp -- "$BACKUP_FILE" "$stage/$name"
+(cd "$stage" && sha256sum "$name") | cmp -s - "$BACKUP_FILE.sha256" ||
+  { echo "Archive checksum mismatch" >&2; exit 1; }
+decrypt() { age --decrypt -i "$RESTORE_AGE_IDENTITY" "$stage/$name"; }
+# Verify the entire encrypted stream before giving any SQL to PostgreSQL.
+decrypt >/dev/null
 
 existing_objects="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "
 SELECT count(*)
@@ -32,7 +40,7 @@ fi
 
 major="$(psql "$RESTORE_DATABASE_URL" -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int / 10000")"
 [[ "$(pg_restore --version | awk '{print $3}' | cut -d. -f1)" == "$major" ]] || { echo "Use pg_restore matching target major version" >&2; exit 1; }
-pg_restore --exit-on-error --single-transaction --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
+decrypt | pg_restore --format=custom --exit-on-error --single-transaction --dbname="$RESTORE_DATABASE_URL"
 
 required_tables=("public.hart_schema_migrations" "public.audit_events" "authz.identities" "public.support_cases")
 for table in "${required_tables[@]}"; do

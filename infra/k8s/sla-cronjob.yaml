@@ -31,6 +31,10 @@ spec:
               image: ghcr.io/vados992/hart-api:REPLACE_WITH_IMMUTABLE_TAG
               imagePullPolicy: IfNotPresent
               command: ["/hart-sla"]
+              envFrom:
+                - secretRef:
+                    name: hart-operator-relay
+                    optional: true
               env:
                 - name: DATABASE_URL
                   valueFrom:

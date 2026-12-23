@@ -101,6 +101,6 @@ export const hartApi = {
     apiRequest<{ referral: PartnerReferral; external_delivery: boolean }>("/v1/partners/referrals", token, json("POST", { organization_id, service_type, consent_version, accepted: true })),
   withdrawPartnerReferral: (token: string, id: string) => apiRequest<PartnerReferral>(`/v1/partners/referrals/${id}`, token, json("PATCH", { status: "withdrawn" })),
 
-  analyticsSummary: (token: string) => apiRequest<Record<string, unknown>>("/v1/analytics/summary", token),
-  connectorsStatus: (token: string) => apiRequest<Record<string, unknown>>("/v1/connectors/status", token)
+  analyticsSummary: (token: string) => apiRequest<{items:{date:string;dimension:Record<string,string>;value:number}[]}>("/v1/analytics/summary", token),
+  connectorsStatus: (token: string) => apiRequest<{items:{name:string;configured:boolean;ready:boolean}[]}>("/v1/connectors/status", token)
 };

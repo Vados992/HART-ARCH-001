@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,16 +34,25 @@ type requestPrincipal struct {
 type principalKey struct{}
 type transactionKey struct{}
 type Server struct {
-	db         *pgxpool.Pool
-	verifier   *auth.Introspector
-	connectors connectors.Registry
-	logger     *slog.Logger
-	corsOrigin string
+	db                 *pgxpool.Pool
+	verifier           *auth.Introspector
+	connectors         connectors.Registry
+	logger             *slog.Logger
+	corsOrigin         string
+	registrationTenant string
 }
 
 func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.Logger, origin string) http.Handler {
 	s := &Server{db: db, verifier: v, connectors: c, logger: l, corsOrigin: origin}
+	if t, err := uuid.Parse(os.Getenv("HART_REGISTRATION_TENANT_ID")); err == nil && t != uuid.Nil {
+		s.registrationTenant = t.String()
+	}
 	m := http.NewServeMux()
+	for _, method := range []string{"GET", "POST"} {
+		m.Handle(method+" /v1/registration", s.protectAction("self_access", "registration_self", http.HandlerFunc(s.registration)))
+	}
+	m.Handle("GET /v1/operator/registrations", s.protectAction("administration", "registration_review", http.HandlerFunc(s.registrationQueue)))
+	m.Handle("POST /v1/operator/registrations/{id}/decision", s.protectAction("administration", "registration_review", http.HandlerFunc(s.reviewRegistration)))
 	m.HandleFunc("GET /healthz", s.health)
 	m.HandleFunc("GET /readyz", s.ready)
 	m.Handle("GET /v1/me", s.protect("self_access", http.HandlerFunc(s.me)))
@@ -161,17 +171,41 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 			return
 		}
 
-		// Resolve the IdP subject through a pre-provisioned internal identity mapping.
-		// The client cannot choose user_id, tenant_id, purpose, roles or step-up state.
+		// A verified but unmapped subject can access only its registration route.
+		applicant := action == "registration_self"
 		var userID, tenantID string
-		err = s.db.QueryRow(r.Context(), `SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`, p.Subject).Scan(&userID, &tenantID)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, 403, "identity_not_provisioned")
+		if applicant {
+			if s.registrationTenant == "" {
+				writeError(w, 503, "registration_unavailable")
 				return
 			}
-			writeError(w, 503, "identity_mapping_unavailable")
-			return
+			if !p.MFA {
+				writeError(w, 403, "mfa_required")
+				return
+			}
+			var exists bool
+			if err = s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT FROM authz.identities WHERE subject=$1)", p.Subject).Scan(&exists); err != nil {
+				writeError(w, 503, "identity_mapping_unavailable")
+				return
+			}
+			if exists {
+				writeError(w, 409, "identity_already_registered")
+				return
+			}
+			// Sentinel only within this transaction, never persisted as an identity.
+			userID, tenantID = uuid.Nil.String(), s.registrationTenant
+		} else {
+			// Resolve the IdP subject through a pre-provisioned internal identity mapping.
+			// The client cannot choose user_id, tenant_id, purpose, roles or step-up state.
+			err = s.db.QueryRow(r.Context(), `SELECT user_id::text,tenant_id::text FROM authz.identities WHERE subject=$1 AND active=true`, p.Subject).Scan(&userID, &tenantID)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					writeError(w, 403, "identity_not_provisioned")
+					return
+				}
+				writeError(w, 503, "identity_mapping_unavailable")
+				return
+			}
 		}
 		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
 		if requestID == "" || len(requestID) > 128 {
@@ -189,36 +223,44 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 				_ = tx.Rollback(context.Background())
 			}
 		}()
-		rows, err := tx.Query(r.Context(), `SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) ORDER BY r.code`, userID, tenantID)
-		if err != nil {
-			writeError(w, 503, "role_resolution_failed")
-			return
-		}
 		roles := []string{}
-		for rows.Next() {
-			var role string
-			if err = rows.Scan(&role); err != nil {
-				rows.Close()
+		if !applicant {
+			rows, err := tx.Query(r.Context(), `SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) ORDER BY r.code`, userID, tenantID)
+			if err != nil {
 				writeError(w, 503, "role_resolution_failed")
 				return
 			}
-			roles = append(roles, role)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			writeError(w, 503, "role_resolution_failed")
-			return
-		}
-		if len(roles) == 0 || hasRole(roles, "sla_service", "analytics_service") {
-			writeError(w, 403, "interactive_role_required")
-			return
+
+			for rows.Next() {
+				var role string
+				if err = rows.Scan(&role); err != nil {
+					rows.Close()
+					writeError(w, 503, "role_resolution_failed")
+					return
+				}
+				roles = append(roles, role)
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				writeError(w, 503, "role_resolution_failed")
+				return
+			}
+			if len(roles) == 0 || hasRole(roles, "sla_service", "analytics_service") {
+				writeError(w, 403, "interactive_role_required")
+				return
+			}
 		}
 		principal := requestPrincipal{MFA: p.MFA, Subject: p.Subject, UserID: userID, TenantID: tenantID, RequestID: requestID, Scopes: p.Scopes, Roles: roles}
 		ctx := context.WithValue(r.Context(), principalKey{}, principal)
 		ctx = context.WithValue(ctx, transactionKey{}, tx)
 		recorder := newBufferedResponse()
-		next.ServeHTTP(recorder, r.WithContext(ctx))
+		// Enrolment is an isolated staff duty. A mixed binding must not open other workspaces.
+		if hasRole(roles, "registration_operator") && (!p.MFA || len(roles) != 1 || (action != "registration_review" && r.Pattern != "GET /v1/me" && r.Pattern != "GET /v1/connectors/status")) {
+			writeError(recorder, 403, "registration_operator_scope")
+		} else {
+			next.ServeHTTP(recorder, r.WithContext(ctx))
+		}
 		// Error responses must not commit partial assignment, audit or domain writes.
 		if recorder.status >= 400 {
 			_ = tx.Rollback(context.Background())
@@ -272,6 +314,10 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
  AND has_table_privilege('public.case_documents','INSERT')
  AND has_table_privilege('public.audit_events','INSERT')
  AND NOT has_table_privilege('public.audit_events','SELECT,UPDATE,DELETE')
+ AND (SELECT count(*) FROM pg_class WHERE oid IN ('authz.registrations'::regclass,'authz.verification_events'::regclass,'authz.operator_alerts'::regclass) AND relrowsecurity AND relforcerowsecurity AND relowner<>current_user::regrole)=3
+ AND NOT has_table_privilege('authz.identities','INSERT,UPDATE,DELETE')
+ AND NOT has_table_privilege('authz.user_roles','INSERT,UPDATE,DELETE')
+ AND to_regprocedure('authz.decide_registration(uuid,text,text,text)') IS NOT NULL
  AND to_regprocedure('authz.deadline_worker()') IS NOT NULL
  AND (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity AND relowner<>current_user::regrole)=3`).Scan(&ready); err != nil || !ready {
 		writeError(w, 503, "database_unavailable")

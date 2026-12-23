@@ -55,6 +55,15 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		}
 		return false
 	}
+	if r.Type == "connector_status" && has("registration_operator") && c.StepUpAuthenticated && c.Purpose == "administration" && action == "read" {
+		return allow("operator_connector_status")
+	}
+	if r.Type == "registration" {
+		if c.Purpose == "administration" && has("registration_operator") && c.StepUpAuthenticated && (action == "read" || action == "decide") {
+			return allow("registration_review")
+		}
+		return deny("registration_operator_mfa_required")
+	}
 	if r.Type != "identity" {
 		self = self && has("veteran")
 	}

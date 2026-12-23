@@ -4,7 +4,7 @@
 
 The API validates bearer tokens through the configured RFC 7662 introspection endpoint. The introspected `sub` is then resolved through `authz.identities` to an internal UUID user and tenant. A missing, inactive or ambiguous mapping fails closed.
 
-The public API never creates identity mappings and never accepts user IDs, tenant IDs, roles, purpose or step-up state from request data. The `authz.identities` table must be provisioned by a trusted administrative process after the identity provider has verified the person and the tenant relationship.
+Only an unmapped subject authenticated with MFA can apply via the optional [registration route](OPERATOR_UA.md). The server fixes its tenant. A separate registration operator checks documents and the applicant challenge before a database trigger provisions the veteran binding. The applicant cannot choose identifiers or roles. Existing or disabled subjects cannot enrol again. All staff enrolment stays on the controlled [administrative path](BOOTSTRAP_ADMIN.md).
 
 ## Provisioning
 
