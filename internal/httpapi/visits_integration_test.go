@@ -109,7 +109,9 @@ func TestVisitIsolationAndPhone(t *testing.T) {
 			t.Fatalf("route script: %v %s", err, out)
 		}
 
-		srv := httptest.NewServer(h)
+		srv := httptest.NewUnstartedServer(nil)
+		srv.Config.Handler = New(pool, auth.NewIntrospector(config.Config{IntrospectionURL: idp.URL}, idp.Client()), connectors.Registry{}, slog.Default(), "http://"+srv.Listener.Addr().String())
+		srv.Start()
 		defer srv.Close()
 		cmd := exec.CommandContext(ctx, "python3", "../../web/tests/devices.py", srv.URL)
 		b, e := cmd.CombinedOutput()

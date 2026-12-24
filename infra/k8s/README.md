@@ -2,6 +2,8 @@
 
 This directory contains a deployment template, not a deployed production environment. All values beginning with REPLACE_WITH must be replaced and reviewed before applying.
 
+See [the release controls](../../docs/PROTECTION_UA.md) before configuring this template. The API requires a read-only hart-field-keys mount, authorized OIDC clients, a release UUID and independent tenant approvals. The API probe checks database controls. It cannot certify tenant approval.
+
 ## Prerequisites
 
 - A Kubernetes cluster with at least two worker nodes, RBAC and Pod Security Admission configured.
@@ -48,7 +50,7 @@ The ConfigMap contains placeholders for the approved IdP issuer, introspection e
 - The API Deployment receives only the runtime database URL. The migration Job receives only the migration database URL. The analytics CronJob receives only the analytics database URL and its tenant-specific workload subject.
 - Containers run as non-root, with read-only root filesystem, no privilege escalation, dropped Linux capabilities and RuntimeDefault seccomp.
 - The API Service is ClusterIP; public exposure is through the TLS Ingress only.
-- NetworkPolicy restricts inbound API traffic to the configured ingress-controller namespace/label. Egress is not yet locked down in this baseline; enforce database, IdP and provider egress allowlists through the cluster CNI or cloud network firewall before production.
+- NetworkPolicy restricts inbound API traffic to the configured ingress-controller namespace/label. Namespace ingress and egress default to deny. Replace TEST-NET placeholders with exact approved database and IdP endpoints. Verify DNS, CNI enforcement and all policy combinations on the chosen cluster. No external delivery path is allowed by this template.
 - The Ingress Controller, TLS secret, certificate rotation, DNS, WAF/rate limiting and external load balancer are infrastructure prerequisites, not provisioned here.
 - The HPA requires Metrics Server. Configure cluster autoscaling, topology spread, anti-affinity, node pools, disruption budgets and capacity limits for the target environment.
 - KMS/HSM-backed encryption, managed secret rotation, immutable external audit storage, tested point-in-time recovery, monitoring/alerting, disaster recovery exercises, load tests and independent penetration tests remain release gates.

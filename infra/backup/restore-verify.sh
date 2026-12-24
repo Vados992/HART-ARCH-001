@@ -42,7 +42,7 @@ major="$(psql "$RESTORE_DATABASE_URL" -XAt -v ON_ERROR_STOP=1 -c "SELECT current
 [[ "$(pg_restore --version | awk '{print $3}' | cut -d. -f1)" == "$major" ]] || { echo "Use pg_restore matching target major version" >&2; exit 1; }
 decrypt | pg_restore --format=custom --exit-on-error --single-transaction --dbname="$RESTORE_DATABASE_URL"
 
-required_tables=("public.hart_schema_migrations" "public.audit_events" "authz.identities" "public.support_cases")
+required_tables=("public.hart_schema_migrations" "public.audit_events" "authz.identities" "public.support_cases" "authz.release_log" "authz.short_proofs")
 for table in "${required_tables[@]}"; do
   found="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT to_regclass('$table') IS NOT NULL;")"
   [[ "$found" == "t" ]] || { echo "Restore verification failed: missing $table" >&2; exit 1; }
@@ -54,8 +54,18 @@ migration_count="$(psql "$RESTORE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c '
   exit 1
 }
 psql "$RESTORE_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+-- Quarantine restored releases and invalidate all open manual proof codes.
+INSERT INTO authz.release_log(tenant,release_id,decision)
+ SELECT DISTINCT tenant,release_id,'stop' FROM authz.release_log
+ ON CONFLICT(tenant,release_id,decision) DO NOTHING;
+DELETE FROM authz.short_proofs;
 DO $$
 BEGIN
+ IF EXISTS(SELECT FROM authz.release_log WHERE authz.live_allowed(tenant,release_id::text))
+ OR has_table_privilege('hart_runtime','authz.release_log','INSERT,UPDATE,DELETE,TRUNCATE')
+ OR has_any_column_privilege('hart_runtime','authz.security_signoff','INSERT')
+ OR has_any_column_privilege('hart_runtime','authz.owner_signoff','INSERT')
+ THEN RAISE EXCEPTION 'Release quarantine failed'; END IF;
  IF NOT (has_table_privilege('hart_runtime','public.support_cases','SELECT')
    AND has_column_privilege('hart_runtime','public.support_cases','status','UPDATE')
    AND has_table_privilege('hart_runtime','public.audit_events','INSERT')

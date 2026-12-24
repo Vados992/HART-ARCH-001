@@ -6,6 +6,8 @@ Civilian support and case-management platform. HART is not a military command sy
 
 ## Pilot engineering build
 
+[Захист персональних даних, перевірки й умови допуску](docs/PROTECTION_UA.md)
+
 [Тестовий запис, HART AI, аналітика та push на телефони](docs/SUPPORT_UA.md)
 
 [Реєстрація, робота оператора та сповіщення](docs/OPERATOR_UA.md)

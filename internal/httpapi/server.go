@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -40,10 +40,16 @@ type Server struct {
 	logger             *slog.Logger
 	corsOrigin         string
 	registrationTenant string
+	fields             *FieldKeys
+	release            string
+	slots              chan struct{}
 }
 
 func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.Logger, origin string) http.Handler {
-	s := &Server{db: db, verifier: v, connectors: c, logger: l, corsOrigin: origin}
+	return NewWithProtection(db, v, c, l, origin, nil, "")
+}
+func NewWithProtection(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.Logger, origin string, fields *FieldKeys, release string) http.Handler {
+	s := &Server{slots: make(chan struct{}, 32), fields: fields, release: release, db: db, verifier: v, connectors: c, logger: l, corsOrigin: origin}
 	if t, err := uuid.Parse(os.Getenv("HART_REGISTRATION_TENANT_ID")); err == nil && t != uuid.Nil {
 		s.registrationTenant = t.String()
 	}
@@ -106,12 +112,21 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Vary", "Origin")
 		o := r.Header.Get("Origin")
+		if len(r.Header.Values("Origin")) > 1 || (o != "" && o != s.corsOrigin) {
+			writeError(w, 403, "origin_denied")
+			return
+		}
 		if o != "" && o == s.corsOrigin {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, Idempotency-Key")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(204)
@@ -156,8 +171,23 @@ func (s *Server) protect(purpose string, next http.Handler) http.Handler {
 func (s *Server) protectAction(purpose, action string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			w.Header().Set("Retry-After", "2")
+			writeError(w, 429, "busy")
+			return
+		}
+		ctxTimeout, cancel := context.WithTimeout(r.Context(), 14*time.Second)
+		defer cancel()
+		r = r.WithContext(ctxTimeout)
+		if s.verifier.Deployed() && (s.fields == nil || s.release == "") {
+			writeError(w, 503, "protection_unavailable")
+			return
+		}
 		h := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(h, "Bearer ") || len(h) <= 7 {
+		if len(r.Header.Values("Authorization")) != 1 || !strings.HasPrefix(h, "Bearer ") || len(h) <= 7 {
 			writeError(w, 401, "bearer_token_required")
 			return
 		}
@@ -212,9 +242,28 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 				return
 			}
 		}
-		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
-		if requestID == "" || len(requestID) > 128 {
-			requestID = uuid.NewString()
+		requestID := uuid.NewString()
+		w.Header().Set("X-Request-ID", requestID)
+		// Reserve outside the domain transaction so failed decisions still consume quota.
+		var allowed, budget bool
+		bucket := "general"
+		switch {
+		case action == "registration_review" && r.Method == "POST":
+			bucket = "review"
+		case action == "device_binding" && r.Method == "DELETE":
+			bucket = "unbind"
+		case action == "device_binding":
+			bucket = "bind"
+		}
+		err = s.db.QueryRow(r.Context(), `SELECT authz.runtime_safe() AND authz.live_allowed($1,$2),authz.reserve_budget($1,$3,$4)`, tenantID, s.release, p.Subject, bucket).Scan(&allowed, &budget)
+		if err != nil || !allowed {
+			writeError(w, 503, "access_suspended")
+			return
+		}
+		if !budget {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, 429, "rate_limited")
+			return
 		}
 		verified := authz.VerifiedContext{SubjectID: userID, TenantID: tenantID, ExternalSubject: p.Subject, Purpose: purpose, Action: action, RequestID: requestID, StepUpAuthenticated: p.MFA}
 		tx, err := authz.BeginScopedTx(r.Context(), s.db, verified)
@@ -230,7 +279,7 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		}()
 		roles := []string{}
 		if !applicant {
-			rows, err := tx.Query(r.Context(), `SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) ORDER BY r.code`, userID, tenantID)
+			rows, err := tx.Query(r.Context(), `SELECT r.code FROM authz.user_roles ur JOIN authz.roles r ON r.id=ur.role_id WHERE ur.user_id=$1::uuid AND (ur.tenant_id IS NULL OR ur.tenant_id=$2::uuid) AND EXISTS(SELECT FROM authz.identities WHERE active AND user_id=$1::uuid AND tenant_id=$2::uuid AND subject=$3) ORDER BY r.code`, userID, tenantID, p.Subject)
 			if err != nil {
 				writeError(w, 503, "role_resolution_failed")
 				return
@@ -310,7 +359,7 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	c, x := context.WithTimeout(r.Context(), 2*time.Second)
 	defer x()
 	var ready bool
-	if err := s.db.QueryRow(c, `SELECT current_user='hart_runtime'
+	if err := s.db.QueryRow(c, `SELECT authz.runtime_safe() AND current_user='hart_runtime'
  AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls))
  AND has_table_privilege('public.support_cases','SELECT')
  AND has_column_privilege('public.support_cases','status','UPDATE')
@@ -409,6 +458,11 @@ func (s *Server) getProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "profile_query_failed")
 		return
 	}
+	v.DisplayName, err = s.fields.open(p.TenantID, p.UserID, "display_name", v.DisplayName)
+	if err != nil {
+		writeError(w, 503, "protected_field_unavailable")
+		return
+	}
 	if err = s.audit(r.Context(), tx, p, "read", "veteran_profile", v.ID, p.RequestID); err != nil {
 		writeError(w, 500, "audit_write_failed")
 		return
@@ -425,7 +479,7 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 	var in profileInput
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	if err := d.Decode(&in); err != nil {
+	if err := d.Decode(&in); err != nil || d.Decode(&struct{}{}) != io.EOF {
 		writeError(w, 400, "invalid_json")
 		return
 	}
@@ -442,12 +496,22 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var v profileView
-	err := tx.QueryRow(r.Context(), `INSERT INTO veteran.profiles(user_id,tenant_id,display_name,preferred_language)
+	name, err := s.fields.seal(p.TenantID, p.UserID, "display_name", in.DisplayName)
+	if err != nil {
+		writeError(w, 503, "protected_field_unavailable")
+		return
+	}
+	err = tx.QueryRow(r.Context(), `INSERT INTO veteran.profiles(user_id,tenant_id,display_name,preferred_language)
  VALUES($1::uuid,$2::uuid,$3,$4)
  ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name,preferred_language=EXCLUDED.preferred_language
- RETURNING id::text,display_name,preferred_language,created_at`, p.UserID, p.TenantID, in.DisplayName, in.PreferredLanguage).Scan(&v.ID, &v.DisplayName, &v.PreferredLanguage, &v.CreatedAt)
+ RETURNING id::text,display_name,preferred_language,created_at`, p.UserID, p.TenantID, name, in.PreferredLanguage).Scan(&v.ID, &v.DisplayName, &v.PreferredLanguage, &v.CreatedAt)
 	if err != nil {
 		writeError(w, 403, "profile_write_denied")
+		return
+	}
+	v.DisplayName, err = s.fields.open(p.TenantID, p.UserID, "display_name", v.DisplayName)
+	if err != nil {
+		writeError(w, 503, "protected_field_unavailable")
 		return
 	}
 	if err = s.audit(r.Context(), tx, p, "update", "veteran_profile", v.ID, p.RequestID); err != nil {
@@ -489,6 +553,10 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request) {
 		}
 		if !s.authorize(p, "read", resource, "case_management", false) {
 			writeError(w, 403, "abac_denied")
+			return
+		}
+		if s.fields.reveal(&v) != nil {
+			writeError(w, 503, "protected_field_unavailable")
 			return
 		}
 		items = append(items, v)
@@ -551,10 +619,19 @@ func (s *Server) createCase(w http.ResponseWriter, r *http.Request) {
 	}
 	var v caseItem
 	payload, _ := json.Marshal(in)
-	digest := sha256.Sum256(payload)
+	digest := s.fields.digest(p.TenantID, p.Subject, key, payload)
+	if s.fields != nil {
+		key = hex.EncodeToString(s.fields.digest(p.TenantID, p.Subject, key, nil))
+	}
+	title, e1 := s.fields.seal(p.TenantID, id.String(), "title", in.Title)
+	description, e2 := s.fields.seal(p.TenantID, id.String(), "description", in.Description)
+	if e1 != nil || e2 != nil {
+		writeError(w, 503, "protected_field_unavailable")
+		return
+	}
 	err := tx.QueryRow(r.Context(), `INSERT INTO support_cases(id,title,description,category,created_by,tenant_id,request_key,request_hash,preferred_contact)
  VALUES($1,$2,$3,$4,$5,$6::uuid,$7,$8,$9)
- ON CONFLICT(tenant_id,created_by,request_key) DO NOTHING RETURNING `+columns, id, in.Title, in.Description, in.Category, p.Subject, p.TenantID, key, digest[:], in.Contact).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative)
+ ON CONFLICT(tenant_id,created_by,request_key) DO NOTHING RETURNING `+columns, id, title, description, in.Category, p.Subject, p.TenantID, key, digest[:], in.Contact).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative)
 	status, action := 201, "create"
 	if errors.Is(err, pgx.ErrNoRows) {
 		var same bool
@@ -567,6 +644,10 @@ func (s *Server) createCase(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeError(w, 500, "case_create_failed")
+		return
+	}
+	if s.fields.reveal(&v) != nil {
+		writeError(w, 503, "protected_field_unavailable")
 		return
 	}
 	if err = s.audit(r.Context(), tx, p, action, "support_case", v.ID, p.RequestID); err != nil {

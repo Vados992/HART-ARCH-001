@@ -14,6 +14,7 @@ function manager(): UserManager {
     post_logout_redirect_uri: postLogoutRedirectUri,
     response_type: "code",
     scope: "openid profile",
+    max_age: 0,
     automaticSilentRenew: false,
     loadUserInfo: false,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
@@ -32,7 +33,15 @@ export async function signIn(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  await oidc().signoutRedirect();
+  document.documentElement.style.visibility="hidden";
+  try {
+    const client=oidc();
+    const id_token_hint=(await client.getUser())?.id_token;
+    await client.removeUser();
+    await client.signoutRedirect({id_token_hint});
+  } catch {
+    clearLocalSession();
+  }
 }
 
 // React StrictMode mounts twice in development. Consume each callback just once.
@@ -50,4 +59,31 @@ export async function loadAuthenticatedUser(): Promise<User | null> {
     return null;
   }
   return user;
+}
+
+// Clear the whole rendered workspace, including draft text and late responses.
+function clearLocalSession() {
+  document.documentElement.style.visibility="hidden";
+  try { window.sessionStorage.removeItem("oidc.user:"+issuer+":"+clientId); }
+  finally { window.location.replace(window.location.pathname); }
+}
+
+export function watchSession(user:User):()=>void {
+  const expiry=Math.min(Date.now()+900_000,(user.expires_at ?? 0)*1000);
+  let idle=Date.now()+300_000;
+  let timer=0;
+  const check=(event?:Event)=>{
+    window.clearTimeout(timer);
+    const now=Date.now();
+    if(now>=Math.min(idle,expiry)) return clearLocalSession();
+    if(event?.isTrusted && ["pointerdown","keydown"].includes(event.type)) idle=now+300_000;
+    timer=window.setTimeout(check,Math.min(idle,expiry)-now);
+  };
+  const events=["pointerdown","keydown","pageshow","focus","visibilitychange"];
+  events.forEach(name=>window.addEventListener(name,check,true));
+  check();
+  return ()=>{
+    window.clearTimeout(timer);
+    events.forEach(name=>window.removeEventListener(name,check,true));
+  };
 }

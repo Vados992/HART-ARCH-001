@@ -241,6 +241,15 @@ func TestRegistrationAndManualReview(t *testing.T) {
 	target = queue + "/" + b.ID + "/decision"
 	approve := func(s string) string { return `{"manual_check":true,"status":"approved","challenge":"` + s + `"}` }
 	check("operator", "POST", target, approve(a.Challenge), 404)
+	if _, e := owner.Exec(ctx, `UPDATE authz.short_proofs SET expires=now()-interval '1 second' WHERE target_id=$1`, b.ID); e != nil {
+		t.Fatal(e)
+	}
+	check("operator", "POST", target, approve(b.Challenge), 404)
+	fresh := parse(check("new", "GET", mine, "", 200))
+	if fresh.Challenge == b.Challenge || len(fresh.Challenge) != 12 || fresh.ID != b.ID {
+		t.Fatal("expired challenge not renewed")
+	}
+	b = fresh
 	codes := make(chan int, 2)
 	for _, who := range []string{"operator", "operator2"} {
 		go func(who string) { codes <- call(who, "POST", target, approve(b.Challenge)).Code }(who)

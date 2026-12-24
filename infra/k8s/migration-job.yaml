@@ -25,6 +25,8 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["/hart-migrate"]
           env:
+            - name: APP_ENV
+              value: production
             - name: MIGRATIONS_DATABASE_URL
               valueFrom:
                 secretKeyRef:

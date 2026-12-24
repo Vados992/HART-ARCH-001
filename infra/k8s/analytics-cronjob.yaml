@@ -32,6 +32,13 @@ spec:
               imagePullPolicy: IfNotPresent
               command: ["/hart-analytics"]
               env:
+                - name: APP_ENV
+                  value: production
+                - name: HART_RELEASE_ID
+                  valueFrom:
+                    configMapKeyRef:
+                      name: hart-api-config
+                      key: HART_RELEASE_ID
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
