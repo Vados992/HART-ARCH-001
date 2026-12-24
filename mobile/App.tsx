@@ -2,7 +2,7 @@ import {Phone,Visits,Directory,unbind} from "./src/Support";
 import {randomUUID} from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Switch, Text,
+  AppState, ActivityIndicator, Alert, Button, SafeAreaView, ScrollView, Switch, Text,
   TextInput, View, StyleSheet
 } from "react-native";
 import * as AuthSession from "expo-auth-session";
@@ -43,12 +43,20 @@ const socialServiceLabels: Record<string, string> = {
 };
 
 export default function App() {
-  const discovery = AuthSession.useAutoDiscovery(ISSUER);
+  const [generation,reset]=React.useReducer((n:number)=>n+1,0);
+  // Remove credentials left by older builds. New tokens never go to disk.
+  useEffect(()=>{void SecureStore.deleteItemAsync(TOKEN_KEY).catch(()=>Alert.alert("HART","Не вдалося видалити попередній сеанс. Очистьте дані застосунку."))},[]);
+  return <Session key={generation} reset={reset}/>;
+}
+
+function Session({reset}:{reset:()=>void}) {
+  const discovery = AuthSession.useAutoDiscovery(ISSUER.startsWith("https://")?ISSUER:null);
   const [request, response, promptAsync] = AuthSession.useAuthRequest({
     clientId: CLIENT_ID,
     redirectUri: REDIRECT_URI,
     responseType: AuthSession.ResponseType.Code,
     scopes: ["openid", "profile"],
+    extraParams: {max_age:"0"},
     usePKCE: true
   }, discovery);
 
@@ -56,6 +64,8 @@ export default function App() {
   const [profileName,setProfileName]=useState("");
   const [results,setResults]=useState<Record<string,string>>({});
   const [token, setToken] = useState<string | null>(null);
+  const [obscured,hide]=useState(false);
+  const expiry=React.useRef(0);
   const [profile, setProfile] = useState<Me | null>(null);
   const [notices,setNotices]=useState<Awaited<ReturnType<typeof hartApi.notifications>>>([]);
   const [cases, setCases] = useState<SupportCase[]>([]);
@@ -82,7 +92,7 @@ export default function App() {
   const [assigneeUserId, setAssigneeUserId] = useState("");
   const [assignmentRelationship, setAssignmentRelationship] = useState("social_support");
 
-  const configured = Boolean(ISSUER && CLIENT_ID && process.env.EXPO_PUBLIC_HART_API_URL);
+  const configured = Boolean(ISSUER.startsWith("https://") && CLIENT_ID && process.env.EXPO_PUBLIC_HART_API_URL?.startsWith("https://"));
   const isVeteran = Boolean(profile?.roles.includes("veteran"));
   const isCoordinator = Boolean(profile?.roles.includes("coordinator") || profile?.roles.includes("admin"));
   const roleLabel = useMemo(() => {
@@ -156,9 +166,7 @@ export default function App() {
       Alert.alert("HART", message);
       if (["invalid_access_token","identity_not_provisioned","interactive_role_required"].includes(message)) {
         setNotices([]);setCases([]);setPlans([]);setResults({});setProfileName("");draft.current={payload:"",key:""};
-        await SecureStore.deleteItemAsync(TOKEN_KEY);
-        setToken(null);
-        setProfile(null);
+        reset();
       }
     } finally {
       setLoading(false);
@@ -166,10 +174,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    SecureStore.getItemAsync(TOKEN_KEY).then(value => {
-      if (value) setToken(value);
-    }).catch(() => setToken(null));
-  }, []);
+    if(!token) return;
+    const sync=(state:string)=>{
+      hide(state!=="active");
+      if(state==="background" || Date.now()>=expiry.current)reset();
+    };
+    const sub=AppState.addEventListener("change",sync);
+    const timer=setTimeout(reset,Math.max(0,expiry.current-Date.now()));
+    sync(AppState.currentState);
+    return ()=>{sub.remove();clearTimeout(timer)};
+  },[token,reset]);
 
   useEffect(() => {
     if (token) void loadWorkspace(token);
@@ -215,8 +229,8 @@ export default function App() {
       extraParams: { code_verifier: request.codeVerifier }
     }, discovery).then(async result => {
       if (!result.accessToken || cancelled) return;
-      await SecureStore.setItemAsync(TOKEN_KEY, result.accessToken);
-      if (!cancelled) setToken(result.accessToken);
+      expiry.current=Date.now()+1000*Math.min(300,result.expiresIn??300);
+      setToken(result.accessToken);
     }).catch(error => {
       Alert.alert("Sign-in failed", error instanceof Error ? error.message : "Token exchange failed");
     });
@@ -299,29 +313,12 @@ export default function App() {
   };
 
   const signOut = async () => {
+    reset();
     if(token&&(isVeteran||profile?.roles.includes("registration_operator")))try{await unbind(token)}catch{Alert.alert("HART","Відключення сповіщень не підтверджено. За потреби вимкніть їх у налаштуваннях телефону.")}
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-    setToken(null);
-    setProfile(null);
-    setNotices([]);setCases([]); setResults({});setProfileName("");draft.current={key:"",payload:""};
-    setPlans([]);
-    setSocialApplications([]);
-    setAssignedSocialApplications([]);
-    setLegalMatters([]);
-    setAssignedLegalMatters([]);
-    setOpportunities([]);
-    setEmploymentApplications([]);
-    setEmploymentConsent(null);
-    setSelectedOpportunityID("");
-    setAcceptedEmploymentConsent(false);
-    setPartnerOrganizations([]);
-    setPartnerReferrals([]);
-    setReferralConsent(null);
-    setSelectedOrganizationID("");
-    setSelectedServiceType("");
-    setAcceptedConsent(false);
+
   };
 
+  if(token && obscured) return <SafeAreaView style={styles.container}/>;
   if (!configured) {
     return <SafeAreaView style={styles.container}>
       <Text style={styles.heading}>HART mobile</Text>

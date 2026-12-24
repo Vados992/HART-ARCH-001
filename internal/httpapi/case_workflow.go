@@ -254,12 +254,23 @@ func (s *Server) updateCaseStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "BUSINESS_RULE_VIOLATION")
 		return
 	}
+	if in.ResultNote != "" {
+		in.ResultNote, err = s.fields.seal(v.TenantID, v.ID, "result_note", in.ResultNote)
+		if err != nil {
+			writeError(w, 503, "protected_field_unavailable")
+			return
+		}
+	}
 	err = tx.QueryRow(r.Context(), `UPDATE support_cases SET status=$2,priority=$3,follow_up_at=$4,
  outcome=CASE WHEN $2='closed' THEN outcome ELSE nullif($5,'') END,
  result_note=CASE WHEN $2='closed' THEN result_note ELSE nullif($6,'') END,
  reason=$7,needs_alternative=$8 WHERE id=$1::uuid RETURNING `+columns, id, in.Status, priority, in.FollowUp, in.Outcome, in.ResultNote, reason, alternative).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.Status, &v.CreatedBy, &v.AssignedTo, &v.CreatedAt, &v.UpdatedAt, &v.TenantID, &v.Priority, &v.DueAt, &v.FollowUp, &v.Outcome, &v.ResultNote, &v.Alternative)
 	if err != nil {
 		writeError(w, 500, "case_status_update_failed")
+		return
+	}
+	if s.fields.reveal(&v) != nil {
+		writeError(w, 503, "protected_field_unavailable")
 		return
 	}
 	if err = s.audit(r.Context(), tx, p, "update_status", "support_case", v.ID, p.RequestID); err != nil {
@@ -310,6 +321,10 @@ func (s *Server) caseDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.authorize(p, "read", res, "case_management", false) {
 		writeError(w, 404, "case_not_found")
+		return
+	}
+	if s.fields.reveal(&v) != nil {
+		writeError(w, 503, "protected_field_unavailable")
 		return
 	}
 	rows, err := tx.Query(r.Context(), `SELECT status,reason,occurred_at FROM case_events WHERE case_id=$1 ORDER BY seq DESC LIMIT 100`, id)

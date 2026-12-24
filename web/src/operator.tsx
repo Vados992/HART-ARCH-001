@@ -56,7 +56,7 @@ export function Registration({token}:{token:string}){
     <p>Під час особистої перевірки покажіть уповноваженому оператору номер заявки й код. Не надсилайте код у повідомленнях.</p>
     <div className="ticket">Заявка № {row.id.slice(0,8).toUpperCase()} · {date(row.submitted_at)}
     <strong>{row.challenge?.match(/.{1,4}/g)?.join(" ")}</strong></div>
-    <p>Після перевірки оновіть статус, щоб відкрити кабінет.</p>
+    <p>Код діє 10 хвилин від видачі. Якщо час минув, оновіть статус, щоб отримати новий код.</p>
    </div>}
    {row&&["none","declined"].includes(row.status)&&<button disabled={busy} onClick={()=>load(true)}>{row.status==="none"?"Подати заявку":"Подати на повторний розгляд"}</button>}
    <button className="secondary" disabled={busy} onClick={()=>load()}>{busy?"Зачекайте…":"Оновити статус"}</button>

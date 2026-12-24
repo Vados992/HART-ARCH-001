@@ -53,17 +53,6 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	profileTx, err := authz.BeginScopedTx(ctx, runtime, authz.VerifiedContext{SubjectID: veteran.user, TenantID: tenant, ExternalSubject: veteran.subject, Purpose: "self_access", RequestID: uuid.NewString()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := profileTx.Exec(ctx, `INSERT INTO veteran.profiles(id,user_id,tenant_id,display_name,preferred_language) VALUES($1::uuid,$2::uuid,$3::uuid,'Legal Test Veteran','en')`, veteran.profile, veteran.user, tenant); err != nil {
-		_ = profileTx.Rollback(ctx)
-		t.Fatal(err)
-	}
-	if err := profileTx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
 	for _, role := range []struct{ user, code string }{{outsider.user, "veteran"}, {veteran.user, "veteran"}, {advisor.user, "legal_advisor"}, {coordinator.user, "coordinator"}} {
 		if _, err := migrator.Exec(ctx, `INSERT INTO authz.roles(code,description) VALUES($1,$1) ON CONFLICT(code) DO NOTHING`, role.code); err != nil {
 			t.Fatal(err)
@@ -71,6 +60,18 @@ func TestLegalMatterWorkflowRequiresAssignmentAndPurpose(t *testing.T) {
 		if _, err := migrator.Exec(ctx, `INSERT INTO authz.user_roles(user_id,role_id,tenant_id) SELECT $1::uuid,id,$2::uuid FROM authz.roles WHERE code=$3 ON CONFLICT DO NOTHING`, role.user, tenant, role.code); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	profileTx, err := authz.BeginScopedTx(ctx, runtime, authz.VerifiedContext{SubjectID: veteran.user, TenantID: tenant, ExternalSubject: veteran.subject, Purpose: "self_access", RequestID: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := profileTx.QueryRow(ctx, `INSERT INTO veteran.profiles(user_id,tenant_id,display_name,preferred_language) VALUES($1::uuid,$2::uuid,'Legal Test Veteran','en') RETURNING id::text`, veteran.user, tenant).Scan(&veteran.profile); err != nil {
+		_ = profileTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err := profileTx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ type Principal struct {
 	Scopes  []string
 }
 type Introspector struct {
+	clients                                            []string
 	strict                                             bool
 	endpoint, clientID, clientSecret, issuer, audience string
 	client                                             *http.Client
@@ -33,17 +35,23 @@ func NewIntrospector(c config.Config, client *http.Client) *Introspector {
 	}
 	clone := *client
 	clone.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	return &Introspector{c.Environment == "production" || c.Environment == "staging", c.IntrospectionURL, c.OAuthClientID, c.OAuthClientSecret, c.ExpectedIssuer, c.ExpectedAudience, &clone}
+	return &Introspector{strings.Split(c.AllowedClients, ","), c.Environment == "production" || c.Environment == "staging", c.IntrospectionURL, c.OAuthClientID, c.OAuthClientSecret, c.ExpectedIssuer, c.ExpectedAudience, &clone}
 }
 
+func (i *Introspector) Deployed() bool { return i != nil && i.strict }
+
 type response struct {
-	AMR    []string `json:"amr"`
-	Active bool     `json:"active"`
-	Sub    string   `json:"sub"`
-	Iss    string   `json:"iss"`
-	Aud    any      `json:"aud"`
-	Scope  string   `json:"scope"`
-	Exp    int64    `json:"exp"`
+	Client    string   `json:"client_id"`
+	Issued    int64    `json:"iat"`
+	NotBefore int64    `json:"nbf"`
+	AuthTime  int64    `json:"auth_time"`
+	AMR       []string `json:"amr"`
+	Active    bool     `json:"active"`
+	Sub       string   `json:"sub"`
+	Iss       string   `json:"iss"`
+	Aud       any      `json:"aud"`
+	Scope     string   `json:"scope"`
+	Exp       int64    `json:"exp"`
 }
 
 func (i *Introspector) Verify(ctx context.Context, token string) (Principal, error) {
@@ -72,7 +80,8 @@ func (i *Introspector) Verify(ctx context.Context, token string) (Principal, err
 		return Principal{}, ErrUnauthorized
 	}
 	var body response
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 65537))
+	if readErr != nil || len(raw) > 65536 || json.Unmarshal(raw, &body) != nil {
 		return Principal{}, ErrUnauthorized
 	}
 	if !body.Active || strings.TrimSpace(body.Sub) == "" || len(body.Sub) > 512 || (body.Exp > 0 && time.Now().Unix() >= body.Exp) {
@@ -90,7 +99,10 @@ func (i *Introspector) Verify(ctx context.Context, token string) (Principal, err
 			mfa = true
 		}
 	}
-	if i.strict && (body.Exp <= time.Now().Unix() || !mfa || i.issuer == "" || i.audience == "") {
+	now := time.Now().Unix()
+	if i.strict && (body.Client == "" || !slices.Contains(i.clients, body.Client) ||
+		body.Issued <= 0 || body.Issued > now || body.NotBefore > now || body.Exp <= body.Issued || body.Exp-body.Issued > 900 ||
+		body.AuthTime < now-900 || body.AuthTime > body.Issued || body.Exp <= now || !mfa || i.issuer == "" || i.audience == "") {
 		return Principal{}, ErrUnauthorized
 	}
 	return Principal{MFA: mfa, Subject: body.Sub, Scopes: strings.Fields(body.Scope)}, nil

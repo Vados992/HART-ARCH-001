@@ -7,7 +7,7 @@ Expo / React Native application for iOS and Android.
 - [Synthetic appointment requests, directory search and opt-in phone push](../docs/SUPPORT_UA.md).
 
 - OIDC Authorization Code + PKCE sign-in through the configured identity provider.
-- Access-token storage in iOS Keychain / Android Keystore through Expo SecureStore; the app never collects passwords.
+- Foreground-only access tokens held in memory for up to five minutes. Backgrounding discards the workspace. Transient inactive states hide it. Startup attempts to clear legacy SecureStore tokens. Test app-switcher snapshots, biometric prompts and notification permissions on real devices before any pilot.
 - Authenticated identity workspace and role display sourced from the API.
 - Support request creation and listing.
 - Veteran self-service recovery plan creation and controlled lifecycle transitions.

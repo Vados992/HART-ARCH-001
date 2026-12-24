@@ -4,3 +4,6 @@ metadata:
   name: hart
   labels:
     app.kubernetes.io/part-of: hart
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

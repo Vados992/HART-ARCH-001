@@ -2,7 +2,7 @@ import {SearchServices,Visits} from "./support"
 import React, { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { loadAuthenticatedUser, signIn, signOut } from "./auth";
+import { loadAuthenticatedUser, signIn, signOut, watchSession } from "./auth";
 import {
   hartApi, Notice, Attachment, Me, Profile, SupportCase, RecoveryPlan, SocialApplication,
   LegalMatter, EmploymentOpportunity, EmploymentApplication,
@@ -104,11 +104,13 @@ function App() {
 
   useEffect(() => {
     let active=true;
+    let cleanup:(()=>void)|undefined;
     (async () => {
       try {
         const user=await loadAuthenticatedUser();
         if (!active) return;
         if (user?.access_token) {
+          cleanup=watchSession(user);
           setAccessToken(user.access_token);
           const principal=await hartApi.me(user.access_token);
           if (!active) return;
@@ -124,7 +126,7 @@ function App() {
         if (active) setLoading(false);
       }
     })();
-    return () => { active=false; };
+    return () => { active=false; cleanup?.(); };
   },[]);
 
   const run = async (action:()=>Promise<unknown>,success="Зміни збережено") => {

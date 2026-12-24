@@ -20,8 +20,14 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+        - name: fields
+          secret:
+            secretName: hart-field-keys
+            defaultMode: 288
       containers:
         - name: api
           image: ghcr.io/vados992/hart-api:REPLACE_WITH_IMMUTABLE_TAG
@@ -30,6 +36,10 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+          volumeMounts:
+            - name: fields
+              mountPath: /run/hart/fields
+              readOnly: true
           envFrom:
             - configMapRef:
                 name: hart-api-config

@@ -11,7 +11,7 @@ The web client uses OpenID Connect Authorization Code + PKCE through oidc-client
 5. Configure the API CORS allowlist for the web origin and the identity provider's SPA CORS policy.
 6. Run npm ci and npm run dev.
 
-The browser stores OIDC state and the short-lived user session in sessionStorage, not localStorage. Silent refresh is disabled; the user must sign in again when the session expires. The API remains the authorization authority. The UI never grants a role based on a client-side toggle.
+The browser stores OIDC state and the short-lived user session in sessionStorage, not localStorage. A five-minute idle timer clears the local session and rendered workspace. The portal requests fresh authentication. Silent refresh is disabled and the user must sign in again when the session expires. The API remains the authorization authority. The UI never grants a role based on a client-side toggle.
 
 ## Workspaces
 
