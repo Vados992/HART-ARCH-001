@@ -1,3 +1,4 @@
+import {Phone,Visits,Directory,unbind} from "./src/Support";
 import {randomUUID} from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -96,6 +97,7 @@ export default function App() {
     setLoading(true);
     try {
       const me = await hartApi.me(accessToken);
+      if(me.roles.includes("registration_operator")){setProfile(me);setCases([]);setNotices([]);return}
       const rows = await hartApi.cases(accessToken);
       setProfile(me);
       setCases(rows);
@@ -297,6 +299,7 @@ export default function App() {
   };
 
   const signOut = async () => {
+    if(token&&(isVeteran||profile?.roles.includes("registration_operator")))try{await unbind(token)}catch{Alert.alert("HART","Відключення сповіщень не підтверджено. За потреби вимкніть їх у налаштуваннях телефону.")}
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setProfile(null);
@@ -335,11 +338,20 @@ export default function App() {
     </SafeAreaView>;
   }
 
+  if(profile?.roles.includes("registration_operator"))return <SafeAreaView style={styles.container}>
+    <ScrollView contentContainerStyle={styles.content}>
+     <Text style={styles.heading}>HART · Оператор</Text>
+     <Text>Сповіщення про прострочені перевірки. Опрацюйте заявку у вебкабінеті.</Text>
+     <Phone token={token}/>
+     <Button title="Вийти" onPress={signOut}/>
+    </ScrollView>
+  </SafeAreaView>
   return <SafeAreaView style={styles.container}>
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>HART</Text>
       <Text style={styles.subtitle}>{roleLabel}</Text>
       {loading ? <ActivityIndicator /> : null}
+      {isVeteran&&<View style={styles.card}><Phone token={token}/><Visits token={token} zone="clinical"/><Visits token={token} zone="psychological"/><Directory token={token}/></View>}
 
       <View style={styles.card}>
         <Text style={styles.section}>My workspace</Text>

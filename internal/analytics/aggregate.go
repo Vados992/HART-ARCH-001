@@ -34,18 +34,23 @@ func AggregateSupportCases(ctx context.Context, pool *pgxpool.Pool, verified aut
 	}()
 
 	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT authz.has_role('analytics_service')`).Scan(&allowed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT authz.has_role('analytics_service') AND EXISTS(SELECT FROM authz.identities
+ WHERE active AND user_id=authz.current_user_id() AND tenant_id=authz.current_tenant_id() AND subject=authz.current_subject())`).Scan(&allowed); err != nil {
 		return 0, err
 	}
 	if !allowed {
 		return 0, ErrNotAnalyticsService
 	}
 
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(authz.current_tenant_id()::text,1))"); err != nil {
+		return 0, err
+	}
 	day := time.Now().UTC().Format("2006-01-02")
-	if _, err := tx.Exec(ctx, `DELETE FROM analytics.tenant_aggregate_metrics WHERE tenant_id=authz.current_tenant_id() AND metric_date=$1::date AND metric_code='support_case_count'`, day); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM analytics.tenant_aggregate_metrics WHERE tenant_id=authz.current_tenant_id() AND metric_date=$1::date AND metric_code IN ('support_case_count','open_case_mean_hours')`, day); err != nil {
 		return 0, fmt.Errorf("clear previous aggregate: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT category,status,count(*)::bigint,count(DISTINCT created_by)::integer
+	rows, err := tx.Query(ctx, `SELECT category,status,count(*)::bigint,count(DISTINCT created_by)::integer,
+ greatest(0,round(avg(extract(epoch from (now()-created_at)))/3600))::bigint
  FROM support_cases
  GROUP BY category,status
  HAVING count(DISTINCT created_by)>=5
@@ -55,13 +60,13 @@ func AggregateSupportCases(ctx context.Context, pool *pgxpool.Pool, verified aut
 	}
 	type metric struct {
 		category, status string
-		count            int64
+		count, hours     int64
 		cohort           int32
 	}
 	metrics := []metric{}
 	for rows.Next() {
 		var m metric
-		if err := rows.Scan(&m.category, &m.status, &m.count, &m.cohort); err != nil {
+		if err := rows.Scan(&m.category, &m.status, &m.count, &m.cohort, &m.hours); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -73,6 +78,12 @@ func AggregateSupportCases(ctx context.Context, pool *pgxpool.Pool, verified aut
 		return 0, err
 	}
 	for _, m := range metrics {
+		if m.status != "closed" && m.status != "resolved" {
+			if _, err = tx.Exec(ctx, `INSERT INTO analytics.tenant_aggregate_metrics(tenant_id,metric_date,metric_code,dimension,metric_value,cohort_size)
+ VALUES(authz.current_tenant_id(),$1::date,'open_case_mean_hours',jsonb_build_object('category',$2::text,'status',$3::text),$4::bigint,$5::integer)`, day, m.category, m.status, m.hours, m.cohort); err != nil {
+				return 0, err
+			}
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO analytics.tenant_aggregate_metrics(tenant_id,metric_date,metric_code,dimension,metric_value,cohort_size)
   VALUES(authz.current_tenant_id(),$1::date,'support_case_count',jsonb_build_object('category',$2::text,'status',$3::text),$4::bigint,$5::integer)
   ON CONFLICT(tenant_id,metric_date,metric_code,dimension)

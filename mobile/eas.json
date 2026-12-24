@@ -1,0 +1,9 @@
+{
+  "build": {
+    "pilot": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "ios": { "simulator": false }
+    }
+  }
+}

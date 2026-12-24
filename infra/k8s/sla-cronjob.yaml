@@ -35,6 +35,12 @@ spec:
                 - secretRef:
                     name: hart-operator-relay
                     optional: true
+                - secretRef:
+                    name: hart-phone-binding
+                    optional: true
+                - secretRef:
+                    name: hart-expo-worker
+                    optional: true
               env:
                 - name: DATABASE_URL
                   valueFrom:

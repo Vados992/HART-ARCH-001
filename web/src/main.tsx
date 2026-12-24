@@ -1,3 +1,4 @@
+import {SearchServices,Visits} from "./support"
 import React, { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -187,6 +188,10 @@ function App() {
     {error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}
     {switching?<p role="status">Завантажуємо розділ…</p>:<>
     {veteran&&page===0&&<Home cases={workspace.cases} name={workspace.profile?.display_name} go={go}/>}
+    {veteran&&page===0&&<SearchServices token={accessToken}/>}
+    {veteran&&(page===5||page===6)&&<Visits key={page} token={accessToken} zone={page===5?"clinical":"psychological"}/>}
+    {me.roles.includes("clinician")&&<Visits token={accessToken} zone="clinical" staff/>}
+    {me.roles.includes("psychologist")&&<Visits token={accessToken} zone="psychological" staff/>}
     {veteran&&<Guidance cases={workspace.cases} page={page} go={go}/>}
     {workspace.notices.length>0&&<section className="panel"><details>
       <summary>Останні оновлення · {workspace.notices.length}</summary>
@@ -313,10 +318,10 @@ function App() {
       <div className="records">{workspace.referrals.map(item=><article className="record" key={item.id}><div><b>{item.organization_name}</b><p>{item.service_type} · {item.status}</p></div>{item.status==="submitted"&&<button className="secondary" onClick={()=>void run(()=>hartApi.withdrawPartnerReferral(accessToken,item.id))}>Відкликати</button>}</article>)}</div>
     </section>}
 
-    {(admin||auditor||coordinator)&&<section className="panel"><h2>Агрегована аналітика</h2>{workspace.analytics?.items?.length?<div className="records">{workspace.analytics.items.map((row,i)=><div key={i} className="record"><span>{row.date} · {Object.values(row.dimension).join(" · ")}</span><b>{row.value}</b></div>)}</div>:<p>Немає даних для показу.</p>}<small>Показуються лише агрегати з порогом мінімальної когорти. Це не формальна гарантія диференційної приватності.</small></section>}
+    {(admin||auditor||coordinator)&&<section className="panel"><h2>Агрегована аналітика</h2>{workspace.analytics?.items?.length?<div className="records">{workspace.analytics.items.map((row,i)=><div key={i} className="record"><span>{row.code==="open_case_mean_hours"?"Середній час від відкриття, год":"Кількість звернень"} · {row.date} · {Object.values(row.dimension).join(" · ")}</span><b>{row.value}</b></div>)}</div>:<p>Немає даних для показу.</p>}<small>Показуються лише агрегати з порогом мінімальної когорти. Це не формальна гарантія диференційної приватності.</small></section>}
     {(operator||admin||auditor)&&<Integrations token={accessToken}/>}
     </>}
-    <footer>HART-ARCH-001 · Доступ визначається серверними ролями та RLS. Медичний і психологічний контури не відкриті у вебінтерфейсі.</footer>
+    <footer>HART-ARCH-001 · Доступ визначається серверними ролями та RLS. Працюйте лише з вигаданими даними.</footer>
   </main>;
 }
 

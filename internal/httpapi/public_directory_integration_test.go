@@ -97,6 +97,35 @@ func checkPublicDirectory(t *testing.T, ctx context.Context, runtime *pgxpool.Po
 		t.Fatal(err)
 	}
 
+	for id := range expected["legal"] {
+		expired, err := authz.BeginScopedTx(ctx, runtime, verifier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = expired.Exec(ctx, "UPDATE partners.organizations SET verified_until=now()-interval '1 hour' WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+		if err = expired.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			res := call("GET", path+"?service_type=legal", "fixture-a", "")
+			if res.Code != 200 || strings.Contains(res.Body.String(), id) {
+				t.Fatal("expired listing", path)
+			}
+		}
+		renewed, err := authz.BeginScopedTx(ctx, runtime, verifier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = renewed.Exec(ctx, "UPDATE partners.organizations SET verified_until=now()+interval '1 day' WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+		if err = renewed.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		break
+	}
 	const referrals = "/v1/partners/referrals"
 	for service, orgs := range expected {
 		for _, path := range paths {

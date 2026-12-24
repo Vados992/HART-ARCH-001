@@ -5,7 +5,7 @@ SET LOCAL search_path=pg_catalog;
 CREATE TEMP TABLE pending_staff (
  subject text NOT NULL CHECK(btrim(subject)<>'' AND length(subject)<=512),
  tenant uuid NOT NULL CHECK(tenant<>'00000000-0000-0000-0000-000000000000'::uuid),
- duty text NOT NULL CHECK(duty IN ('admin','registration_operator')),
+ duty text NOT NULL CHECK(duty IN ('admin','registration_operator','clinician','psychologist')),
  ticket text NOT NULL CHECK(length(btrim(ticket)) BETWEEN 1 AND 128),
  uid uuid NOT NULL DEFAULT gen_random_uuid()
 ) ON COMMIT DROP;

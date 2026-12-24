@@ -12,3 +12,14 @@ dist/
 /hart-migrate
 /hart-sla
 *.agekey
+
+# Mobile provisioning and generated bundles
+google-services.json
+GoogleService-Info.plist
+*.p8
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+*.apk
+*.ipa

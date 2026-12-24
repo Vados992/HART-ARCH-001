@@ -8,6 +8,6 @@
     "scheme": "hart",
     "ios": { "supportsTablet": true, "bundleIdentifier": "org.hart.platform.mobile" },
     "android": { "package": "org.hart.platform.mobile" },
-    "plugins": ["expo-secure-store"]
+    "plugins": ["expo-secure-store","expo-notifications"]
   }
 }

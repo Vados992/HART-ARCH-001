@@ -4,6 +4,8 @@ Expo / React Native application for iOS and Android.
 
 ## Implemented client flows
 
+- [Synthetic appointment requests, directory search and opt-in phone push](../docs/SUPPORT_UA.md).
+
 - OIDC Authorization Code + PKCE sign-in through the configured identity provider.
 - Access-token storage in iOS Keychain / Android Keystore through Expo SecureStore; the app never collects passwords.
 - Authenticated identity workspace and role display sourced from the API.

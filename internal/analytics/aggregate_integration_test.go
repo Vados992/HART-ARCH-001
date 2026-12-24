@@ -92,6 +92,9 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
 	if n != 1 {
 		t.Fatalf("expected one distinct-person cohort-qualified metric, got %d", n)
 	}
+	if _, err := AggregateSupportCases(ctx, analyticsPool, verified); err != nil {
+		t.Fatal(err)
+	}
 	readTx, err := authz.BeginScopedTx(ctx, runtime, verified)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +105,10 @@ func TestAggregateSupportCasesEnforcesServiceRoleAndDistinctCohort(t *testing.T)
 	}
 	if count != 5 || cohort != 5 {
 		t.Fatalf("expected five cases from five veterans, got count=%d cohort=%d", count, cohort)
+	}
+	var hours int
+	if err := readTx.QueryRow(ctx, "SELECT count(*) FROM analytics.tenant_aggregate_metrics WHERE metric_code='open_case_mean_hours' AND cohort_size>=5").Scan(&hours); err != nil || hours != 1 {
+		t.Fatal("expected one safe age metric", hours, err)
 	}
 	var suppressed int
 	if err := readTx.QueryRow(ctx, `SELECT count(*) FROM analytics.tenant_aggregate_metrics WHERE tenant_id=$1::uuid AND dimension->>'category'='legal'`, tenant).Scan(&suppressed); err != nil {

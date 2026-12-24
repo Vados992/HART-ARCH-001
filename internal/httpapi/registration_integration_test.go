@@ -104,6 +104,11 @@ func TestRegistrationAndManualReview(t *testing.T) {
 		}
 		return v
 	}
+	t.Setenv("HART_PUSH_TENANT", tenant)
+	t.Setenv("HART_PUSH_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	check("operator", "PUT", "/v1/phone", `{"token":"ExpoPushToken[operator_abcdefghijk]","consent":true}`, 200)
+	check("operator2", "PUT", "/v1/phone", `{"token":"ExpoPushToken[operator_second_device]","consent":true}`, 200)
+	check("operator", "GET", "/v1/connectors/status", "", 200)
 	a := parse(check("new", "POST", mine, request, 200))
 	if a.ID == "" || len(a.Challenge) != 12 || a.Status != "pending" || a.Attempt != 1 {
 		t.Fatal("missing registration")
@@ -122,13 +127,23 @@ func TestRegistrationAndManualReview(t *testing.T) {
 	if !strings.Contains(listing, a.ID) || strings.Contains(listing, a.Challenge) || strings.Contains(listing, prefix) {
 		t.Fatal("unexpected operator projection")
 	}
+	worker := authz.VerifiedContext{SubjectID: uuid.NewString(), TenantID: tenant, ExternalSubject: prefix + "worker", Purpose: "case_management", Action: "check_deadlines", RequestID: uuid.NewString()}
 	t.Run("QueueRelay", func(t *testing.T) {
-		worker := authz.VerifiedContext{SubjectID: uuid.NewString(), TenantID: tenant, ExternalSubject: prefix + "worker", Purpose: "case_management", Action: "check_deadlines", RequestID: uuid.NewString()}
 		if _, err := owner.Exec(ctx, `INSERT INTO authz.identities(subject,user_id,tenant_id) VALUES($1,$2,$3)`, worker.ExternalSubject, worker.SubjectID, tenant); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := owner.Exec(ctx, `INSERT INTO authz.user_roles SELECT $1,id,$2 FROM authz.roles WHERE code='sla_service'`, worker.SubjectID, tenant); err != nil {
 			t.Fatal(err)
+		}
+		jobs, err := authz.BeginScopedTx(ctx, pool, worker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var scheduled int
+		err = jobs.QueryRow(ctx, "SELECT count(DISTINCT phone) FROM authz.push_jobs WHERE alert IS NOT NULL AND due>now()+interval '23 hours'").Scan(&scheduled)
+		_ = jobs.Rollback(ctx)
+		if err != nil || scheduled != 2 {
+			t.Fatalf("expected 2 scheduled operator pushes, got %d: %v", scheduled, err)
 		}
 		var attempts atomic.Int32
 		var key atomic.Value
@@ -249,6 +264,16 @@ func TestRegistrationAndManualReview(t *testing.T) {
 	var alerts int
 	if err := read.QueryRow(ctx, `SELECT count(*) FROM authz.operator_alerts WHERE tenant_id=$1`, tenant).Scan(&alerts); err != nil || alerts != 0 {
 		t.Fatal("pending alert after decision", err)
+	}
+	jobs, err := authz.BeginScopedTx(ctx, pool, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	err = jobs.QueryRow(ctx, "SELECT count(*) FROM authz.push_jobs WHERE alert IS NOT NULL").Scan(&left)
+	_ = jobs.Rollback(ctx)
+	if err != nil || left != 0 {
+		t.Fatal("pending push after decision", left, err)
 	}
 	var events int
 	if err := read.QueryRow(ctx, `SELECT count(*) FROM authz.verification_events WHERE tenant_id=$1`, tenant).Scan(&events); err != nil || events != 4 {

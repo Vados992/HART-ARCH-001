@@ -11,6 +11,7 @@ import (
 	"github.com/Vados992/HART-ARCH-001/internal/authz"
 	"github.com/Vados992/HART-ARCH-001/internal/connectors"
 	"github.com/Vados992/HART-ARCH-001/internal/deadlines"
+	"github.com/Vados992/HART-ARCH-001/internal/push"
 	"github.com/Vados992/HART-ARCH-001/internal/store"
 	"github.com/google/uuid"
 )
@@ -44,12 +45,19 @@ func main() {
 	}
 	logger.Info("tenant deadline sweep complete", "alerts", count, "tenant_id", tenantID)
 
+	pushErr := push.Run(ctx, pool, verified)
+	if pushErr != nil {
+		logger.Error("phone notification sweep failed")
+	}
 	gateway, err := connectors.OperatorAlerts(tenantID)
 	if err != nil {
 		logger.Error("operator relay configuration denied")
 		os.Exit(1)
 	}
 	if gateway == nil {
+		if pushErr != nil {
+			os.Exit(1)
+		}
 		return
 	}
 	sent := 0
@@ -65,4 +73,7 @@ func main() {
 		sent++
 	}
 	logger.Info("operator relay sweep complete", "acknowledged", sent)
+	if pushErr != nil {
+		os.Exit(1)
+	}
 }

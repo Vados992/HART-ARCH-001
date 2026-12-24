@@ -606,6 +606,15 @@ func TestRecoveryPlanWorkflowIsTenantScoped(t *testing.T) {
 	if directory.Code != http.StatusOK || !strings.Contains(directory.Body.String(), "Verified Housing Partner") || strings.Contains(directory.Body.String(), "Unverified Partner") {
 		t.Fatalf("verified partner directory filter failed: %d %s", directory.Code, directory.Body.String())
 	}
+	for _, q := range []struct {
+		term  string
+		found bool
+	}{{"housing", true}, {"%", false}, {"missing", false}} {
+		response := call("POST", "/v1/ai/navigation", "fixture-a", `{"service_type":"housing","name":"`+q.term+`"}`)
+		if response.Code != 200 || strings.Contains(response.Body.String(), "Verified Housing Partner") != q.found || strings.Contains(response.Body.String(), "Unverified Partner") {
+			t.Fatal("directory mismatch", response.Body.String())
+		}
+	}
 	medicalReferral := call(http.MethodPost, "/v1/partners/referrals", "fixture-a", `{"organization_id":"`+partnerID+`","service_type":"medical","consent_version":"1.0","accepted":true}`)
 	if medicalReferral.Code != http.StatusBadRequest {
 		t.Fatalf("clinical partner referral category must be blocked: %d %s", medicalReferral.Code, medicalReferral.Body.String())

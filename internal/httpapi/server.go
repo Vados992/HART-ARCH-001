@@ -48,6 +48,10 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 		s.registrationTenant = t.String()
 	}
 	m := http.NewServeMux()
+	s.visitRoutes(m)
+	for _, method := range []string{"PUT", "DELETE"} {
+		m.Handle(method+" /v1/phone", s.protectAction("self_access", "device_binding", http.HandlerFunc(s.phone)))
+	}
 	for _, method := range []string{"GET", "POST"} {
 		m.Handle(method+" /v1/registration", s.protectAction("self_access", "registration_self", http.HandlerFunc(s.registration)))
 	}
@@ -90,6 +94,7 @@ func New(db *pgxpool.Pool, v *auth.Introspector, c connectors.Registry, l *slog.
 	m.Handle("PATCH /v1/cases/{id}/status", s.protectAction("case_management", "update_case_status", http.HandlerFunc(s.updateCaseStatus)))
 	m.Handle("GET /v1/connectors/status", s.protect("administration", http.HandlerFunc(s.connectorStatus)))
 	m.Handle("GET /v1/analytics/summary", s.protect("administration", http.HandlerFunc(s.analyticsSummary)))
+	m.Handle("POST /v1/ai/navigation", s.protect("social_support", http.HandlerFunc(s.navigation)))
 	m.Handle("GET /v1/ai/navigation", s.protect("social_support", http.HandlerFunc(s.navigation)))
 	m.Handle("GET /v1/employment/opportunities", s.protect("employment_support", http.HandlerFunc(s.listEmploymentOpportunities)))
 	m.HandleFunc("GET /v1/employment/consent", s.employmentConsent)
@@ -256,7 +261,7 @@ func (s *Server) protectAction(purpose, action string, next http.Handler) http.H
 		ctx = context.WithValue(ctx, transactionKey{}, tx)
 		recorder := newBufferedResponse()
 		// Enrolment is an isolated staff duty. A mixed binding must not open other workspaces.
-		if hasRole(roles, "registration_operator") && (!p.MFA || len(roles) != 1 || (action != "registration_review" && r.Pattern != "GET /v1/me" && r.Pattern != "GET /v1/connectors/status")) {
+		if hasRole(roles, "registration_operator") && (!p.MFA || len(roles) != 1 || (action != "device_binding" && action != "registration_review" && r.Pattern != "GET /v1/me" && r.Pattern != "GET /v1/connectors/status")) {
 			writeError(recorder, 403, "registration_operator_scope")
 		} else {
 			next.ServeHTTP(recorder, r.WithContext(ctx))
@@ -579,17 +584,32 @@ func (s *Server) navigation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "forbidden")
 		return
 	}
-	serviceType, err := ai.NormalizeServiceType(r.URL.Query().Get("service_type"))
+	var in struct {
+		Type string `json:"service_type"`
+		Term string `json:"name"`
+	}
+	if r.Method == "POST" {
+		if !strictBody(w, r, &in) {
+			return
+		}
+		if !utf8.ValidString(in.Term) || utf8.RuneCountInString(in.Term) > 80 || strings.ContainsAny(in.Term, "\x00\r\n") {
+			writeError(w, 400, "invalid_search")
+			return
+		}
+	} else {
+		in.Type = r.URL.Query().Get("service_type")
+	}
+	serviceType, err := ai.NormalizeServiceType(in.Type)
 	if err != nil {
 		writeError(w, 400, "unsupported_service_type")
 		return
 	}
-	items, err := ai.FindVerifiedServices(r.Context(), tx, serviceType)
+	items, err := ai.Search(r.Context(), tx, serviceType, in.Term)
 	if err != nil {
 		writeError(w, 500, "service_directory_unavailable")
 		return
 	}
-	if err = s.audit(r.Context(), tx, p, "navigate", "verified_service_directory", serviceType, p.RequestID); err != nil {
+	if err = s.audit(r.Context(), tx, p, "navigate", "verified_service_directory", "", p.RequestID); err != nil {
 		writeError(w, 500, "audit_write_failed")
 		return
 	}
@@ -598,13 +618,14 @@ func (s *Server) navigation(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) analyticsSummary(w http.ResponseWriter, r *http.Request) {
 	p, tx := getP(r), getTx(r)
-	if !s.authorize(p, "read", authz.Resource{Type: "analytics_summary", TenantID: p.TenantID, Sensitivity: "standard"}, "administration", false) {
+	if !s.authorize(p, "read", authz.Resource{Type: "analytics_summary", TenantID: p.TenantID, Sensitivity: "standard"}, "administration", p.MFA) {
 		writeError(w, 403, "forbidden")
 		return
 	}
 	rows, err := tx.Query(r.Context(), `SELECT metric_date::text,metric_code,dimension,metric_value,cohort_size
  FROM analytics.tenant_aggregate_metrics
- WHERE tenant_id=authz.current_tenant_id() AND metric_date>=current_date-30
+ WHERE tenant_id=authz.current_tenant_id() AND metric_date BETWEEN (now() AT TIME ZONE 'UTC')::date-29 AND (now() AT TIME ZONE 'UTC')::date
+ AND cohort_size>=5 AND metric_code IN ('support_case_count','open_case_mean_hours')
  ORDER BY metric_date DESC,metric_code,dimension`)
 	if err != nil {
 		writeError(w, 500, "analytics_query_failed")
@@ -641,7 +662,7 @@ func (s *Server) analyticsSummary(w http.ResponseWriter, r *http.Request) {
 func (s *Server) connectorStatus(w http.ResponseWriter, r *http.Request) {
 	p := getP(r)
 	tx := getTx(r)
-	if !s.authorize(p, "read", authz.Resource{Type: "connector_status", TenantID: p.TenantID, Sensitivity: "standard"}, "administration", false) {
+	if !s.authorize(p, "read", authz.Resource{Type: "connector_status", TenantID: p.TenantID, Sensitivity: "standard"}, "administration", p.MFA) {
 		writeError(w, 403, "forbidden")
 		return
 	}

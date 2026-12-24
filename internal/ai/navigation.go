@@ -35,14 +35,20 @@ func NormalizeServiceType(v string) (string, error) {
 // FindVerifiedServices performs deterministic directory retrieval only. It does not
 // rank providers, infer eligibility, make referrals, or process clinical information.
 func FindVerifiedServices(ctx context.Context, tx pgx.Tx, serviceType string) ([]VerifiedService, error) {
+	return Search(ctx, tx, serviceType, "")
+}
+
+func Search(ctx context.Context, tx pgx.Tx, serviceType, term string) ([]VerifiedService, error) {
 	normalized, err := NormalizeServiceType(serviceType)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text,name,service_types
  FROM partners.organizations
- WHERE verified_at IS NOT NULL AND ($1='' OR $1=ANY(service_types))
- ORDER BY name LIMIT 100`, normalized)
+ WHERE tenant_id=authz.current_tenant_id() AND verified_at<=now()
+ AND (verified_until IS NULL OR verified_until>now())
+ AND strpos(lower(name),lower($2::text))>0 AND ($1='' OR $1=ANY(service_types))
+ ORDER BY name,id LIMIT 100`, normalized, strings.TrimSpace(term))
 	if err != nil {
 		return nil, err
 	}
