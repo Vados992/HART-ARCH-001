@@ -67,6 +67,22 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 	if r.Type != "identity" {
 		self = self && has("veteran")
 	}
+	// This checks workspace access only. PostgreSQL rechecks the live route per row.
+	if r.Type == "visit" {
+		if !c.StepUpAuthenticated || (r.Sensitivity != "clinical" && r.Sensitivity != "psychological") {
+			return deny("visit_scope_required")
+		}
+		if self && c.Purpose == "self_access" && (action == "read" || action == "create" || action == "update") {
+			return allow("own_visit")
+		}
+		if (action == "read" || action == "update") && ((r.Sensitivity == "clinical" && has("clinician") && c.Purpose == "care_delivery") || (r.Sensitivity == "psychological" && has("psychologist") && c.Purpose == "psychological_support")) {
+			return allow("scoped_specialist_queue")
+		}
+		return deny("visit_role_denied")
+	}
+	if (r.Type == "clinical_record" && r.Sensitivity != "clinical") || (r.Type == "psychological_record" && r.Sensitivity != "psychological") {
+		return deny("invalid_classification")
+	}
 	switch r.Sensitivity {
 	case "clinical":
 		if action == "read" && self && c.Purpose == "self_access" {
@@ -80,7 +96,7 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		if action == "read" && self && c.Purpose == "self_access" {
 			return allow("veteran_self_access")
 		}
-		if has("psychologist") && assigned && c.StepUpAuthenticated && c.Purpose == "psychological_support" && (action == "read" || action == "create" || action == "update") {
+		if has("psychologist") && assigned && c.TreatmentRelationship && c.StepUpAuthenticated && c.Purpose == "psychological_support" && (action == "read" || action == "create" || action == "update") {
 			return allow("assigned_psychologist_support")
 		}
 		return deny("psychological_data_requires_assigned_specialist_and_purpose")
@@ -151,8 +167,11 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		}
 		return deny("summary_role_required")
 	}
-	if r.Type == "service_directory" && action == "read" && c.Purpose == "social_support" && (has("veteran") || has("coordinator") || has("social_worker") || has("legal_advisor") || has("employer_partner") || has("admin") || has("auditor")) {
-		return allow("tenant_verified_service_directory")
+	if r.Type == "service_directory" {
+		if action == "read" && c.Purpose == "social_support" && (has("veteran") || has("coordinator") || has("social_worker") || has("legal_advisor") || has("employer_partner") || has("admin") || has("auditor")) {
+			return allow("tenant_verified_service_directory")
+		}
+		return deny("directory_read_only")
 	}
 	if r.Type == "employment_application" {
 		if c.Purpose == "employment_support" && self && (action == "read" || action == "create" || action == "update") {
@@ -164,6 +183,18 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		return allow("tenant_employment_opportunity_directory")
 	}
 
+	if r.Type == "identity" && self && action == "read" && c.Purpose == "self_access" {
+		return allow("own_identity")
+	}
+	if r.Type == "connector_status" && action == "read" && c.Purpose == "administration" && (has("admin") || has("auditor")) {
+		return allow("connector_configuration")
+	}
+	if r.Type == "veteran_profile" && self && c.Purpose == "self_access" && (action == "read" || action == "update") {
+		return allow("own_profile")
+	}
+	if r.Type != "support_case" || c.Purpose != "case_management" {
+		return deny("no_matching_abac_policy")
+	}
 	if self {
 		switch action {
 		case "read", "create", "update":
@@ -181,12 +212,6 @@ func Evaluate(s Subject, action string, r Resource, c RequestContext) Decision {
 		if has("employer_partner") && category == "employment" {
 			return allow("assigned_employment_partner_case")
 		}
-	}
-	if has("admin") && (action == "read" || action == "create" || action == "update") && r.Type != "clinical_record" && r.Type != "psychological_record" {
-		return allow("tenant_admin_nonclinical")
-	}
-	if has("auditor") && action == "read" && r.Sensitivity == "standard" {
-		return allow("auditor_read_standard")
 	}
 	return deny("no_matching_abac_policy")
 }

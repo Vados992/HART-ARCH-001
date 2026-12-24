@@ -33,6 +33,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: hart-api-config
+            - secretRef:
+                name: hart-phone-binding
+                optional: true
           env:
             - name: DATABASE_URL
               valueFrom:

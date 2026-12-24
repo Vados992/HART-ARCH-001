@@ -234,3 +234,17 @@ func TestRecoveryPlansRequireOwnerOrAssignedCoordinatorPurpose(t *testing.T) {
 		t.Fatalf("admin must not receive blanket recovery plan access: %+v", got)
 	}
 }
+
+func TestDenyUnknownAndWrongPurpose(t *testing.T) {
+	for _, role := range []string{"veteran", "admin", "auditor", "clinician", "psychologist", "coordinator", "social_worker", "legal_advisor", "employer_partner", "registration_operator"} {
+		s := Subject{ID: "u", TenantID: "t", Roles: []string{role}}
+		for _, kind := range []string{"unknown", "support_case", "clinical_record", "psychological_record", "service_directory", "visit", "employment_opportunity", "connector_status", "veteran_profile"} {
+			r := Resource{Type: kind, OwnerID: "u", AssignedUserID: "u", TenantID: "t", Sensitivity: "standard"}
+			for _, action := range []string{"read", "create", "update", "delete"} {
+				if Evaluate(s, action, r, RequestContext{Purpose: "wrong", StepUpAuthenticated: true}).Allow {
+					t.Fatalf("unexpected %s %s %s", role, action, kind)
+				}
+			}
+		}
+	}
+}

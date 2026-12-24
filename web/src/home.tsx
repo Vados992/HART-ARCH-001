@@ -1,4 +1,4 @@
-import {ArrowUpRight,FileText,HeartPulse,HandHeart,UserRound,ShieldCheck,MessagesSquare,GraduationCap,Phone,Route,Leaf,Scale,Handshake,Plus,Lock} from "lucide-react"
+import {ArrowUpRight,FileText,HeartPulse,HandHeart,UserRound,ShieldCheck,MessagesSquare,GraduationCap,Phone,Route,Leaf,Scale,Handshake,Plus} from "lucide-react"
 import {Landscape} from "./scene"
 import type {SupportCase} from "./api"
 
@@ -21,8 +21,8 @@ export function Home({cases,name,go}:{cases:SupportCase[];name?:string;go:Open})
  {icons.map((Icon,i)=>{
   const restricted=i===4||i===5
   return <button key={i} onClick={()=>go(i+1)}><span><Icon size={28}/></span>
-   {restricted?<Lock className="arrow" size={18}/>:<ArrowUpRight className="arrow" size={20}/>}
-   <b>{titles[i+1]}</b>{restricted&&<small>Поки недоступно</small>}
+   {<ArrowUpRight className="arrow" size={20}/>}
+   <b>{titles[i+1]}</b>{restricted&&<small>Тестовий запис</small>}
   </button>
  })}
  </nav></>
@@ -35,8 +35,6 @@ export function Guidance({page,cases,go}:{page:number;cases:SupportCase[];go:Ope
   <p>Історія та строки доступні у картці звернення. Особистий чат поки недоступний.</p>
   <button onClick={()=>go(1)}>Переглянути звернення</button></section>
  }
- if(page===5||page===6)return <section className="panel"><h2>Послуга ще не підключена</h2>
-  <p>Цей розділ не приймає звернень і не має чергового фахівця. Не завантажуйте медичні документи чи психологічні записи в загальний кабінет.</p></section>
  if(page===12)return <section className="panel"><h2>Керування заявками та направленнями</h2>
   <p>У кожному розділі можна переглянути умови згоди перед поданням і відкликати активну заявку або направлення. Делегування доступу родині ще не підключено.</p>
   <div className="choices"><button onClick={()=>go(9)}>Заявки на роботу</button><button onClick={()=>go(10)}>Направлення до партнерів</button></div></section>

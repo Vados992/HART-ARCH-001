@@ -64,6 +64,13 @@ BEGIN
    AND has_table_privilege('hart_runtime','public.case_documents','SELECT'))
    OR has_table_privilege('hart_runtime','public.audit_events','DELETE,UPDATE,SELECT')
    OR EXISTS(SELECT FROM pg_roles WHERE rolname IN ('hart_runtime','hart_analytics') AND (rolsuper OR rolbypassrls))
+   OR has_table_privilege('hart_runtime','clinical.records','SELECT')
+   OR has_table_privilege('hart_runtime','psychological.records','SELECT')
+   OR has_table_privilege('hart_runtime','authz.care_routes','INSERT,UPDATE,DELETE')
+   OR has_table_privilege('hart_analytics','authz.phones','SELECT')
+   OR (SELECT count(*) FROM pg_class WHERE oid IN ('clinical.visits'::regclass,'psychological.visits'::regclass,
+        'authz.care_routes'::regclass,'authz.phones'::regclass,'authz.push_jobs'::regclass,
+        'analytics.tenant_aggregate_metrics'::regclass) AND relrowsecurity AND relforcerowsecurity) <> 6
    OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.case_documents'::regclass,'public.case_events'::regclass,'public.support_cases'::regclass,'public.audit_events'::regclass) AND relrowsecurity AND relforcerowsecurity) <> 4
  THEN RAISE EXCEPTION 'Invalid runtime permissions or RLS after restore'; END IF;
 END $$;

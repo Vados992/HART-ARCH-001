@@ -92,7 +92,7 @@ export type PartnerReferralConsent = {
 
 const API_URL = (process.env.EXPO_PUBLIC_HART_API_URL ?? "").replace(/\/$/, "");
 
-async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   if (!API_URL.startsWith("https://")) throw new Error("HART API URL is not configured");
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
